@@ -1,0 +1,35 @@
+project:
+  name: "EURECOM-S5-2028"
+  surname: "Emotion-Aware Interaction Aid for Autism Support"
+  version": "0.1"
+  author: "Antoine DANAELS - Thomas DOYEN - Juliane PHALIPPOU - Zide YANG"
+
+inputs:
+  video: true
+  audio: false
+
+outputs:
+  display: true
+  save: false
+
+models:
+  random_forest:
+    use: true
+    parameters:
+      n_estimators: 100
+      max_depth: 10
+
+  neural_network:
+    use: false
+    parameters:
+      layers: [64, 64, 10]
+      learning_rate: 0.001
+
+paths:
+  dataset: "/data/dataset"
+  save_models: "/models"
+  logs: "/logs"
+
+training:
+  batch_size: 32
+  epochs: 100

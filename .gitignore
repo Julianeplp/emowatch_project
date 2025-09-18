@@ -1,1 +1,6 @@
 /test/*
+/archive/*
+
+# All __pycache__ files
+source/__pycache__/*
+source/ModelManager/__pycache__/*
