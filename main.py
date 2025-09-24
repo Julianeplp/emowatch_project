@@ -138,6 +138,9 @@ def main():
     wf.writeframes(b''.join(frames))
     wf.close()
 
+    #noise reduction
+    noisereduce("test_rec.wav")
+
 
     #Display of voice activity per chunk
     plt.plot(vad_tab)
@@ -145,7 +148,6 @@ def main():
     plt.xlabel("number of chunks (normally a chunk should be around 10-30ms time)")
     plt.show()
 
-    noisereduce("test_rec.wav")
 
 
 
