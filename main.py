@@ -2,6 +2,9 @@ import pyaudio
 import wave
 import matplotlib.pyplot as plt
 import webrtcvad
+import noisereduce
+from scipy.io import wavfile
+import noisereduce as nr
 
 ################################################################################################
 
@@ -69,67 +72,84 @@ def test_vad_silence():
 
 ####################################################################################################
 
+#Adding noise reduction
 
+#source : noisereduce documentation
 
+def noisereduce(filename):
+    rate, data = wavfile.read(filename)
+    reduced_noise = nr.reduce_noise(y=data, sr=rate)
+    wavfile.write("nr_"+filename, rate, reduced_noise)
 
-
-
-
+####################################################################################################
                         ##############################################
                         #                MAIN PROGRAM                #
                         ##############################################
 
-
-#### TEST VAD (without noise reduction) for 10 seconds + display of the activity using plt:
-#(spoiler : it works pretty well)
-            
-            
-CHUNK = 480  
-FORMAT = pyaudio.paInt16
-CHANNELS = 1 #(1 single channel is a must)
-RATE = 16000 #typically, VADs seem to prefer 16kHz 
-                        
-p = pyaudio.PyAudio()
-
-stream = p.open(format=FORMAT,
-                channels=CHANNELS,
-                rate=RATE,
-                input=True,
-                frames_per_buffer=CHUNK)
-
-print("Recording...")
-
-vad = webrtcvad.Vad(2)
-frames = []
-seconds = 10
-vad_tab = [] #array containing true/false for every chunk where voice was detected or not
-
-for i in range (int(RATE/CHUNK*seconds)):
-    data = stream.read(CHUNK)
-    frames.append(data)
-    vad_tab.append(vad.is_speech(data, RATE))
+def main():
+    #### TEST VAD (without noise reduction) for 10 seconds + display of the activity using plt:
+    #(spoiler : it works pretty well)
     
-    
-print("Recording stopped")
-
-print("vad_tab :")
-print(vad_tab)
-
-stream.stop_stream()
-stream.close()
-p.terminate()
-
-wf = wave.open("test_rec.wav",'wb')
-wf.setnchannels(CHANNELS)
-wf.setsampwidth(p.get_sample_size(FORMAT))
-wf.setframerate(RATE)
-wf.writeframes(b''.join(frames))
-wf.close()
+                
+    CHUNK = 480  
+    FORMAT = pyaudio.paInt16
+    CHANNELS = 1 #(1 single channel is a must)
+    RATE = 16000 #typically, VADs seem to prefer 16kHz 
+                            
+    p = pyaudio.PyAudio()
 
 
+    stream = p.open(format=FORMAT,
+                    channels=CHANNELS,
+                    rate=RATE,
+                    input=True,
+                    frames_per_buffer=CHUNK)
 
-plt.plot(vad_tab)
-plt.ylabel("detection of voice (true/false)")
-plt.xlabel("number of chunks (normally a chunk should be around 10-30ms time)")
-plt.show()
+    print("Recording...")
+
+    vad = webrtcvad.Vad(2)
+    frames = []
+    seconds = 10
+    vad_tab = [] #array containing true/false for every chunk where voice was detected or not
+
+    for i in range (int(RATE/CHUNK*seconds)):
+        data = stream.read(CHUNK)
+        frames.append(data)
+        vad_tab.append(vad.is_speech(data, RATE))
+        
+        
+    print("Recording stopped")
+
+    print("vad_tab :")
+    print(vad_tab)
+
+    stream.stop_stream()
+    stream.close()
+    p.terminate()
+
+    wf = wave.open("test_rec.wav",'wb')
+    wf.setnchannels(CHANNELS)
+    wf.setsampwidth(p.get_sample_size(FORMAT))
+    wf.setframerate(RATE)
+    wf.writeframes(b''.join(frames))
+    wf.close()
+
+
+
+    plt.plot(vad_tab)
+    plt.ylabel("detection of voice (true/false)")
+    plt.xlabel("number of chunks (normally a chunk should be around 10-30ms time)")
+    plt.show()
+
+    noisereduce("test_rec.wav")
+
+
+
+
+
+
+
+
+main()
+
 
