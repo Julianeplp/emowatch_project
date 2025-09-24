@@ -15,10 +15,10 @@ import noisereduce as nr
 #source : tutorial from AssemblyAI (Youtube)
 
 def get_input(n : int):
-    CHUNK = 1024
+    CHUNK = 1024   
     FORMAT = pyaudio.paInt16
     CHANNELS = 1
-    RATE = 44100
+    RATE = 44100   #sampling rate (fréquence d'échantillonage)
 
     p = pyaudio.PyAudio()
 
@@ -107,11 +107,13 @@ def main():
 
     print("Recording...")
 
+    #initializations
     vad = webrtcvad.Vad(2)
     frames = []
     seconds = 10
     vad_tab = [] #array containing true/false for every chunk where voice was detected or not
 
+    #Getting audio
     for i in range (int(RATE/CHUNK*seconds)):
         data = stream.read(CHUNK)
         frames.append(data)
@@ -120,13 +122,15 @@ def main():
         
     print("Recording stopped")
 
-    print("vad_tab :")
-    print(vad_tab)
+    #print("vad_tab :")
+    #print(vad_tab)
 
+    #Stop the reccording
     stream.stop_stream()
     stream.close()
     p.terminate()
 
+    #Saving audio frames to a single .wav file
     wf = wave.open("test_rec.wav",'wb')
     wf.setnchannels(CHANNELS)
     wf.setsampwidth(p.get_sample_size(FORMAT))
@@ -135,7 +139,7 @@ def main():
     wf.close()
 
 
-
+    #Display of voice activity per chunk
     plt.plot(vad_tab)
     plt.ylabel("detection of voice (true/false)")
     plt.xlabel("number of chunks (normally a chunk should be around 10-30ms time)")
