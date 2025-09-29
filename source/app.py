@@ -9,15 +9,14 @@ face detection
 """
 
 class App():
-    def __init__(self, model):
+    def __init__(self, model, emotion_dict):
         self.model = model
+        self.emotion_dict = emotion_dict
         pass
 
     def run(self):
         cv2.namedWindow('Video', cv2.WINDOW_NORMAL)
 
-        # dictionary which assigns each label an emotion (alphabetical order)
-        emotion_dict = {0: "Angry", 1: "Disgusted", 2: "Fearful", 3: "Happy", 4: "Neutral", 5: "Sad", 6: "Surprised"}
         # start the webcam feed
         face_cascade = cv2.CascadeClassifier("./data/opencv/haarcascade_frontalface_default.xml")
         profile_cascade = cv2.CascadeClassifier("./data/opencv/haarcascade_profileface.xml")
@@ -42,10 +41,17 @@ class App():
                 roi_gray = gray[y:y + h, x:x + w]
                 cropped_img = np.expand_dims(np.expand_dims(cv2.resize(roi_gray, (48, 48)), -1), 0)
                 # Get the prediction from the model from the cropped image
-                prediction = self.model.predict(cropped_img)
+                print(cropped_img.shape)
+                cropped_img_reshaped = cropped_img.reshape(48*48)
+                cropped_img_reshaped = cropped_img_reshaped.reshape(1, -1)
+                print(cropped_img_reshaped.shape)
+
+                prediction = self.model.predict(cropped_img_reshaped)
+                print(prediction)
                 # maxindex = int(np.argmax(prediction))
-                maxindex = prediction
-                cv2.putText(frame, emotion_dict[maxindex], (x+20, y-60), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2, cv2.LINE_AA)
+                maxindex = prediction[0]
+                print(maxindex)
+                cv2.putText(frame, self.emotion_dict[maxindex], (x+20, y-60), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2, cv2.LINE_AA)
             
             cv2.imshow('Video', frame)
             if cv2.waitKey(1) & 0xFF == ord('q'):

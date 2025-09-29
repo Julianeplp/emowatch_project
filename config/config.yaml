@@ -16,8 +16,8 @@ models:
   random_forest:
     use: true
     parameters:
-      n_estimators: 100
-      max_depth: 10
+      n_estimators: 200
+      max_depth: 15
 
   neural_network:
     use: false
@@ -26,9 +26,10 @@ models:
       learning_rate: 0.001
 
 paths:
-  dataset: "/data/dataset"
-  save_models: "/models"
-  logs: "/logs"
+  dataset: "data/dataset"
+  models: "models"
+  logs: "logs"
+  registry_file: "models/registry.json"
 
 training:
   batch_size: 32

@@ -6,25 +6,29 @@ import json
 import cv2
 
 
-class HMSD:
-    def __init__(self, dataset_path = "./data/dataset", img_size=(45,45), img_color='L', dataset_name = "HMSD", seed = 42):
-        self.seed = seed
+class datasetLoader:
+    def __init__(self, dataset_name, dataset_path = "./data/dataset", img_size=(48,48), img_color='L', seed = 42):
         self.img_size = img_size
         self.img_color = img_color
         self.dataset_path = os.path.join(dataset_path, dataset_name)
-        self.extrated_images_path = os.path.join(self.dataset_path, "extracted_images")
-        self.binarized_images_path = os.path.join(self.dataset_path, "binarized_images")
         self._models_path = "./models"
         self._models_dataset_path = os.path.join(self._models_path, dataset_name)
+        self.seed = seed
 
     def getClassNames(self):
         """
-        Get the class names from the dataset.
+        Get the class names from the dataset from the class_names.json file.
         Returns:
             list: List of class names.
         """
-        class_names = sorted(os.listdir(self.extrated_images_path))
-        return class_names
+        json_path = os.path.join(self.dataset_path, "class_names.json")
+        if not os.path.exists(json_path):
+            raise FileNotFoundError(f"Class names JSON file not found: {json_path}")
+        with open(json_path, 'r') as f:
+            class_names_dict = json.load(f)
+            class_names = [class_names_dict[str(i)] for i in range(len(class_names_dict))]
+
+        return class_names  
     
     def initClassNamesJson(self, class_to_idx):
         """
@@ -43,8 +47,13 @@ class HMSD:
         
         print(f"Class names JSON file created at {json_path}")
 
-
     def _binarize_image(self, img_path, output_path=None, threshold='otsu'):
+        """
+        Binarise une image en niveaux de gris en utilisant OpenCV.
+        Si threshold est 'otsu', utilise le seuillage d'Otsu.
+        Sinon, utilise le seuil manuel fourni.
+        """
+
         img = cv2.imread(img_path, cv2.IMREAD_GRAYSCALE)
         if threshold == 'otsu':
             _, binary = cv2.threshold(img, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
@@ -52,7 +61,6 @@ class HMSD:
             _, binary = cv2.threshold(img, threshold, 255, cv2.THRESH_BINARY)
 
         return binary
-
 
     def _simple_binarize(self, img_path, threshold=128, tolerance=20):
         """
@@ -151,7 +159,6 @@ class HMSD:
             - class_to_idx (dict): Dictionary mapping class names to indices.
         """
 
-
         if binarized:
             print("Loading binarized images from the dataset...")
             path = self.binarized_images_path
@@ -160,7 +167,7 @@ class HMSD:
                 self.binarizeDataset()
         else:
             print("Loading original images from the dataset...")
-            path = self.extrated_images_path
+            path = self.dataset_path
 
         X, y, class_to_idx = self._loadFolder(path)
 
@@ -201,7 +208,7 @@ class HMSD:
         else:
             raise FileNotFoundError(f"Dataset file not found: {path}")
         
-    def loadDataset(self, flatten=True, binarized=True):
+    def loadDataset(self, flatten=True, binarized=False):
         """
         Load the dataset, either from a file or by extracting images.
 
