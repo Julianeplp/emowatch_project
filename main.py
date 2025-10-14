@@ -2,10 +2,19 @@ import pyaudio
 import wave
 import matplotlib.pyplot as plt
 import webrtcvad
-import noisereduce
 from scipy.io import wavfile
 import noisereduce as nr
+from extract import extract_all
 
+"""
+Last modification : Zide, 14/10, 11AM.
+Functions "en vrac"
+
+Currently, the main program can :
+- record audio for 5 seconds
+- noisereduce the audio 
+- extract features from audio and print them
+"""
 ################################################################################################
 
 #to remove from the code
@@ -33,7 +42,7 @@ def get_input(n : int):
     frames = []
     seconds = n
 
-    for i in range (int(RATE/CHUNK*seconds)):
+    for loop in range (int(RATE/CHUNK*seconds)):
         data = stream.read(CHUNK)
         frames.append(data)
         
@@ -149,13 +158,9 @@ def main():
     plt.show()
 
 
+#main()
 
-
-
-
-
-
-
-main()
-
-
+get_input(5)
+noisereduce("test_rec.wav")
+audio_features = extract_all("nr_test_rec.wav") # To give to the AI
+print(audio_features)
