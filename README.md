@@ -1,4 +1,4 @@
-# EURECOM-1A-S1
+# EURECOM-1A-S1 - AUDIO FRONTEND
 
 ## Structure of the files : 
 * extract.py -> contains the function that extracts features from an audio file for the AI
