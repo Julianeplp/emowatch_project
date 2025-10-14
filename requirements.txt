@@ -1,0 +1,9 @@
+setuptools
+pyaudio
+wave
+matplotlib
+webrtcvad
+scipy
+noisereduce
+librosa
+numpy
