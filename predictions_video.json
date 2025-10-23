@@ -1,0 +1,9 @@
+{
+  "joie": 0.05,
+  "triste": 0.00,
+  "peur": 0.00,
+  "degout": 0.05,
+  "neutre": 0.85,
+  "surpris": 0.03,
+  "colere": 0.02
+}
