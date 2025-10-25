@@ -3,6 +3,9 @@ from bleak import BleakClient, BleakScanner
 from datetime import datetime
 from typing import Optional
 import logging
+import time
+import threading
+import cv2  # OpenCV pour la détection de visage
 
 # Configuration du logging
 logging.basicConfig(level=logging.INFO)
@@ -16,6 +19,128 @@ EMOTION_CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8"
 TIME_CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26b1"
 DATE_CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26b2"
 # REQUEST_CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26b3"
+
+class FaceDetector:
+    """Détecteur de visage pour activer/désactiver le mode conversation"""
+    
+    def __init__(self, detection_time: float = 3.0, absence_time: float = 5.0, camera_index: int = 0):
+        self.detection_time = detection_time
+        self.absence_time = absence_time
+        self.camera_index = camera_index
+        
+        # Charger le classificateur Haar Cascade
+        self.face_cascade = cv2.CascadeClassifier(
+            cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
+        )
+        
+        self.cap: Optional[cv2.VideoCapture] = None
+        self.is_running = False
+        self.thread: Optional[threading.Thread] = None
+        
+        # Callbacks
+        self.on_conversation_start = None
+        self.on_conversation_end = None
+        
+        # État de détection
+        self.face_detected = False
+        self.face_first_detected_time: Optional[float] = None
+        self.face_last_seen_time: Optional[float] = None
+        self.in_conversation = False
+    
+    def set_callbacks(self, on_start=None, on_end=None):
+        """Définir les callbacks pour les changements de mode"""
+        self.on_conversation_start = on_start
+        self.on_conversation_end = on_end
+    
+    def start(self):
+        """Démarre la détection de visage"""
+        if self.is_running:
+            logger.warning("La détection est déjà en cours")
+            return
+        
+        self.cap = cv2.VideoCapture(self.camera_index)
+        if not self.cap.isOpened():
+            logger.error(f"Impossible d'ouvrir la caméra {self.camera_index}")
+            return
+        
+        self.is_running = True
+        self.thread = threading.Thread(target=self._detection_loop, daemon=True)
+        self.thread.start()
+        logger.info("Détection de visage démarrée")
+    
+    def stop(self):
+        """Arrête la détection de visage"""
+        self.is_running = False
+        if self.thread:
+            self.thread.join(timeout=2.0)
+        if self.cap:
+            self.cap.release()
+        cv2.destroyAllWindows()
+        logger.info("Détection de visage arrêtée")
+    
+    def _detection_loop(self):
+        """Boucle principale de détection"""
+        while self.is_running:
+            ret, frame = self.cap.read()
+            if not ret:
+                logger.warning("Impossible de lire l'image de la caméra")
+                time.sleep(0.1)
+                continue
+            
+            # Convertir en niveaux de gris
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            
+            # Détecter les visages
+            faces = self.face_cascade.detectMultiScale(
+                gray,
+                scaleFactor=1.1,
+                minNeighbors=5,
+                minSize=(30, 30)
+            )
+            
+            current_time = time.time()
+            
+            # Visage détecté
+            if len(faces) > 0:
+                self.face_last_seen_time = current_time
+                
+                if not self.face_detected:
+                    self.face_detected = True
+                    self.face_first_detected_time = current_time
+                    logger.info("Visage détecté")
+                
+                # Vérifier si le visage est présent depuis assez longtemps
+                if self.face_first_detected_time:
+                    detection_duration = current_time - self.face_first_detected_time
+                    
+                    if detection_duration >= self.detection_time and not self.in_conversation:
+                        self.in_conversation = True
+                        logger.info(f"Mode conversation activé (visage détecté pendant {detection_duration:.1f}s)")
+                        if self.on_conversation_start:
+                            try:
+                                self.on_conversation_start()
+                            except Exception as e:
+                                logger.error(f"Erreur dans callback: {e}")
+            
+            # Aucun visage détecté
+            else:
+                if self.face_detected:
+                    if self.face_last_seen_time:
+                        absence_duration = current_time - self.face_last_seen_time
+                        
+                        if absence_duration >= self.absence_time and self.in_conversation:
+                            self.in_conversation = False
+                            logger.info(f"Mode conversation désactivé (absence de {absence_duration:.1f}s)")
+                            if self.on_conversation_end:
+                                try:
+                                    self.on_conversation_end()
+                                except Exception as e:
+                                    logger.error(f"Erreur dans callback: {e}")
+                            
+                            self.face_detected = False
+                            self.face_first_detected_time = None
+            
+            time.sleep(0.1)
 
 class EmotionRecognizer:
     """Simulateur de reconnaissance d'émotion - à remplacer par votre modèle IA"""
@@ -46,6 +171,24 @@ class SmartwatchBLEManager:
         self.mode = "default"  # "default" ou "conversation"
         self.emotion_recognizer = EmotionRecognizer()
         self.is_running = False
+        self.loop: Optional[asyncio.AbstractEventLoop] = None
+
+                # Détecteur de visage
+        self.face_detector = FaceDetector(detection_time=3.0, absence_time=5.0)
+        self.face_detector.set_callbacks(
+            on_start=self._on_face_detected,
+            on_end=self._on_face_lost
+        )
+    
+    def _on_face_detected(self):
+        """Callback quand un visage est détecté pendant 3 secondes"""
+        if self.loop and self.loop.is_running():
+            asyncio.run_coroutine_threadsafe(self.set_mode("conversation"), self.loop)
+    
+    def _on_face_lost(self):
+        """Callback quand le visage disparaît pendant 5 secondes"""
+        if self.loop and self.loop.is_running():
+            asyncio.run_coroutine_threadsafe(self.set_mode("default"), self.loop)
         
     async def scan_and_connect(self) -> bool:
         """Recherche et connexion à la smartwatch"""
@@ -72,6 +215,7 @@ class SmartwatchBLEManager:
             # Envoyer l'heure immédiatement après connexion
             await self.send_time()
             await self.send_date()
+            await self.set_mode(self.mode)  # Envoyer le mode actuel
             
             return True
             
@@ -170,11 +314,22 @@ class SmartwatchBLEManager:
     async def start(self):
         """Démarre le gestionnaire BLE"""
         self.is_running = True
+
+        # Récupérer la boucle d'événements actuelle
+        self.loop = asyncio.get_event_loop()
   
+        # Démarrer la détection de visage
+        self.face_detector.start()  
+
         while self.is_running:
             if not self.client or not self.client.is_connected:
                 logger.info("Tentative de connexion...")
                 connected = await self.scan_and_connect()
+
+                if not connected:
+                    logger.warning("Réessai dans 5 secondes...")
+                    await asyncio.sleep(5)
+                    continue
 
                 # if connected:
                 #     # S'abonner aux notifications
