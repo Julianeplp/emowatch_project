@@ -1,0 +1,10 @@
+artifact_location: file:///home/thomas/Documents/Eurecom/1A/Projet/S5/Code/EURECOM-S5-2028/mlruns/0/models/m-b4362fcb03654b88a595552bea075d2f/artifacts
+creation_timestamp: 1761571943805
+experiment_id: '0'
+last_updated_timestamp: 1761571943828
+model_id: m-b4362fcb03654b88a595552bea075d2f
+model_type: null
+name: best_model
+source_run_id: 2330c69157a243a583bdac7cd86a1f74
+status: 2
+status_message: null

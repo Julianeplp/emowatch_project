@@ -33,7 +33,7 @@ class FaceDetector:
             cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
         )
         
-        self.cap: Optional[cv2.VideoCapture] = None
+        self.cap: Optional[cv2.VideoCapture] = None # Capture vidéo
         self.is_running = False
         self.thread: Optional[threading.Thread] = None
         
