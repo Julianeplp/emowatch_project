@@ -1,91 +1,111 @@
 import json
 import os
 import pygame
-import time
 
-# dossier où se trouvent les images
-image_dir = "/Users/juliane/Desktop/Project S5/emotions/"
-
-# fichiers JSON générés par l'IA
 video_file = "predictions_video.json"
 audio_file = "predictions_audio.json"
+average_file = "predictions_averages.json"
 
-# associer émotions aux images
+image_dir = "/Users/juliane/Desktop/Project S5/emotions/"
 images = {
-    "joie": "joie.png",
-    "peur": "peur.png",
-    "degout": "degout.png",
-    "neutre": "neutre.png",
-    "surpris": "surpris.png",
-    "triste": "triste.png",
-    "colere": "colere.png"
+    "joy": "joy.png",
+    "fear": "fear.png",
+    "sadness": "sadness.png",
+    "anger": "anger.png",
+    "surprise": "surprise.png",
+    "disgust": "disgust.png",
+    "neutral": "neutral.png",
 }
 
-default_emotion = "neutre"  # affichée si aucun fichier dispo
+def load_json(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return {str(k).strip().lower(): float(v) for k, v in data.items() if isinstance(v, (int, float))}
+    except Exception as e:
+        print(f"[json] {path}: {e}")
+        return {}
 
-def charger_predictions(fichier):
-    if os.path.exists(fichier):
+def average(d1, d2):
+    out = {}
+    for k in set(d1) | set(d2):
+        vals = [d1.get(k), d2.get(k)]
+        vals = [v for v in vals if v is not None]
+        if vals:
+            out[k] = sum(vals) / len(vals)
+    return out
+
+def dominant(d):
+    return max(d, key=d.get) if d else "neutral"
+
+def load_image(emotion):
+    filename = images.get(emotion, "")
+    path = os.path.join(image_dir, filename)
+    print(f"[image] {emotion} -> {path}")
+    if os.path.exists(path):
         try:
-            with open(fichier, "r") as f:
-                return json.load(f)
-        except json.JSONDecodeError:
-            print(f"⚠️ Error in {fichier}")
+            img = pygame.image.load(path).convert_alpha()
+            img = pygame.transform.smoothscale(img, (600, 450))
+            return img
+        except Exception as e:
+            print("[image] load fail:", e)
+    else:
+        print("[image] not found")
     return None
 
-def emotion_dominante(predictions):
-    if predictions:
-        return max(predictions, key=predictions.get)
-    return None
+def main():
+    pygame.init()
+    screen = pygame.display.set_mode((800, 600))
+    pygame.display.set_caption("dominant emotion")
+    clock = pygame.time.Clock()
 
-# initialisation pygame
-pygame.init()
-screen = pygame.display.set_mode((0,0), pygame.FULLSCREEN)
-pygame.display.set_caption("Emotions display")
+    current_emotion = None
+    current_image = None
+    last_averages = None
 
-running = True
-refresh_interval = 1  # secondes --> 0.1s
+    running = True
+    while running:
+        video = load_json(video_file)
+        audio = load_json(audio_file)
+        averages = average(video, audio)
 
-while running:
-    # charger les prédictions vidéo et audio
-    pred_video = charger_predictions(video_file)
-    pred_audio = charger_predictions(audio_file)
+        if averages != last_averages:
+            try:
+                with open(average_file, "w", encoding="utf-8") as f:
+                    json.dump(averages, f, ensure_ascii=False, indent=2)
+            except Exception as e:
+                print("[avg] write fail :", e)
+            last_averages = averages
 
-    emo_video = emotion_dominante(pred_video)
-    emo_audio = emotion_dominante(pred_audio)
+        emotion = dominant(averages)
 
-    # décision finale
-    if emo_video and emo_audio:
-        if emo_video == emo_audio:
-            dominant_emotion = emo_video
+        if emotion != current_emotion:
+            current_emotion = emotion
+            current_image = load_image(current_emotion)
+            print("dominant :", current_emotion)
+
+        screen.fill((255, 255, 255))
+
+        if current_image:
+            rect = current_image.get_rect(center=(400, 300))
+            screen.blit(current_image, rect)
         else:
-            dominant_emotion = emo_video  # priorité à la vidéo
-    elif emo_video:
-        dominant_emotion = emo_video
-    elif emo_audio:
-        dominant_emotion = emo_audio
-    else:
-        dominant_emotion = default_emotion
+            try:
+                font = pygame.font.SysFont(None, 48)
+                txt = font.render(current_emotion or "neutral", True, (0, 0, 0))
+                screen.blit(txt, txt.get_rect(center=(400, 300)))
+            except Exception as e:
+                print("[font] fail:", e)
 
-    # vérification + affichage
-    if dominant_emotion in images:
-        image_path = os.path.join(image_dir, images[dominant_emotion])
+        pygame.display.flip()
 
-        if os.path.exists(image_path):
-            img = pygame.image.load(image_path)
-            img = pygame.transform.scale(img, screen.get_size())
-            screen.blit(img, (0,0))
-            pygame.display.flip()
-        else:
-            print(f"⚠️ Image not found for {dominant_emotion}")
-    else:
-        print(f"⚠️ Emotion unknown : {dominant_emotion}")
-
-    # attente + gestion des événements
-    start_time = time.time()
-    while time.time() - start_time < refresh_interval:
-        for event in pygame.event.get():
-            if event.type == pygame.KEYDOWN or event.type == pygame.QUIT:
+        for e in pygame.event.get():
+            if e.type in (pygame.QUIT, pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
                 running = False
-        pygame.time.delay(10) # pause 0.01s --> limiter l'usage CPU
 
-pygame.quit()
+        clock.tick(10)
+
+    pygame.quit()
+
+if __name__ == "__main__":
+    main()
