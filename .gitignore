@@ -21,3 +21,4 @@ archive/*
 
 # Environnements et config locales
 .python-version
+venv/
