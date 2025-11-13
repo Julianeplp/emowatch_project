@@ -1,0 +1,128 @@
+import cv2
+import numpy as np
+import tensorflow as tf
+import logging
+import queue
+import threading
+from typing import Optional
+
+logger = logging.getLogger(__name__)
+
+class EmotionRecognizer:
+    """
+    Charge un modèle TensorFlow et utilise un thread dédié pour l'inférence
+    afin de ne pas bloquer l'application principale.
+    """
+    
+    EMOTION_LABELS = ['surprise', 'fear', 'disgust', 'happy', 'sad', 'angry', 'neutral']
+    INPUT_SHAPE = (100, 100)
+    
+    def __init__(self, model_path: str):
+        try:
+            self.model = tf.keras.models.load_model(model_path)
+            logger.info(f"Modèle d'émotion chargé depuis: {model_path}")
+            logger.info(f"Forme d'entrée attendue: (None, {self.INPUT_SHAPE[0]}, {self.INPUT_SHAPE[1]}, 3)")
+        except Exception as e:
+            logger.error(f"Impossible de charger le modèle depuis {model_path}: {e}")
+            self.model = None
+            
+        try:
+            neutral_index = self.EMOTION_LABELS.index("neutral")
+        except ValueError: neutral_index = 0
+            
+        self.last_known_emotion_index: int = neutral_index
+        
+        # LifoQueue (Last-In, First-Out) avec maxsize=1
+        # Garantit que nous traitons toujours le cadre le plus récent
+        self.inference_queue = queue.LifoQueue(maxsize=1) 
+        self.inference_thread: Optional[threading.Thread] = None
+        self.is_inferring = False
+
+    def _preprocess_image(self, face_roi: np.ndarray) -> np.ndarray:
+        face_resized = cv2.resize(face_roi, self.INPUT_SHAPE)
+        face_normalized = face_resized.astype('float32') / 255.0
+        face_final = np.expand_dims(face_normalized, axis=0)
+        return face_final
+
+    def _inference_loop(self):
+        """La boucle qui tourne dans le thread dédié."""
+        logger.info("Démarrage du thread d'inférence d'émotion.")
+        while self.is_inferring:
+            try:
+                # Attend (bloquant) qu'un item soit dans la queue
+                face_roi = self.inference_queue.get(timeout=1.0)
+                
+                if face_roi is None: # "Poison pill" pour arrêter
+                    continue
+
+                if self.model is None or face_roi.size == 0:
+                    continue
+                
+                # --- Début de l'inférence (coûteux) ---
+                processed_face = self._preprocess_image(face_roi)
+                prediction = self.model.predict(processed_face)
+                emotion_index = int(np.argmax(prediction[0]))
+                # --- Fin de l'inférence ---
+
+                if emotion_index != self.last_known_emotion_index:
+                    if emotion_index < len(self.EMOTION_LABELS):
+                        self.last_known_emotion_index = emotion_index
+                        logger.info(f"Nouvelle émotion prédite: {self.EMOTION_LABELS[emotion_index]}")
+                    else:
+                        logger.warning(f"Index d'émotion prédit ({emotion_index}) hors limites.")
+                
+                self.inference_queue.task_done() # Signale que la tâche est finie
+
+            except queue.Empty:
+                # Timeout, la queue est vide, on continue la boucle
+                pass
+            except Exception as e:
+                logger.error(f"Erreur dans le thread d'inférence: {e}")
+        
+        logger.info("Arrêt du thread d'inférence d'émotion.")
+
+    def start_inference_loop(self):
+        """Démarre le thread d'inférence."""
+        if self.model is None:
+            logger.warning("Modèle non chargé, inférence impossible.")
+            return
+        self.is_inferring = True
+        self.inference_thread = threading.Thread(target=self._inference_loop, daemon=True)
+        self.inference_thread.start()
+
+    def stop_inference_loop(self):
+        """Arrête le thread d'inférence."""
+        self.is_inferring = False
+        if self.inference_thread:
+            # Envoie un "None" pour débloquer le .get() s'il attend
+            try:
+                self.inference_queue.put_nowait(None)
+            except queue.Full:
+                pass # Le thread est déjà en train de s'arrêter
+            self.inference_thread.join(timeout=2.0)
+
+    def queue_frame_for_analysis(self, face_roi: np.ndarray):
+        """
+        Ajoute un frame à la file d'attente (non-bloquant).
+        Appelé depuis le thread FaceDetector.
+        """
+        if not self.is_inferring:
+            return
+            
+        try:
+            # Efface l'ancien item (non-bloquant)
+            self.inference_queue.get_nowait()
+        except queue.Empty:
+            pass # C'est normal, la queue était vide
+        
+        try:
+            # Ajoute le nouvel item (non-bloquant)
+            self.inference_queue.put_nowait(face_roi)
+        except queue.Full:
+            pass # C'est normal, une autre frame vient juste d'arriver
+
+    def get_current_emotion_index(self) -> int:
+        return self.last_known_emotion_index
+
+    def get_current_emotion_label(self) -> str:
+        return self.EMOTION_LABELS[self.last_known_emotion_index]
