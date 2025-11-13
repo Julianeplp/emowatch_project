@@ -1,6 +1,5 @@
 setuptools
 pyaudio
-wave
 matplotlib
 webrtcvad
 scipy
