@@ -106,5 +106,5 @@ for model_name in models:
     model.fit(X_train, y_train)
     y_pred = model.predict(X_test)
     print(classification_report(y_test,y_pred))
-    accuracy = round(model.score(X_train, y_train) * 100, 2)
+    accuracy = round(model.score(X_test, y_test) * 100, 2)
     print("=> Accuracy : " + str(accuracy) + "%")
