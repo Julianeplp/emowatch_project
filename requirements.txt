@@ -6,3 +6,4 @@ scipy
 noisereduce
 librosa
 numpy
+pandas
