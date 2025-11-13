@@ -5,14 +5,17 @@ from typing import Optional
 import logging
 import time
 import threading
-import cv2  # OpenCV pour la détection de visage
+import cv2
+import numpy as np
+import tensorflow as tf
 
 # Configuration du logging
 logging.basicConfig(level=logging.INFO)
+# Activer le debug pour des informations plus détaillées
+# logging.basicConfig(level=logging.DEBUG)
 logger = logging.getLogger(__name__)
 
 # UUIDs pour les services et caractéristiques BLE
-# À adapter selon votre configuration ESP32
 SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
 MODE_CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a7"
 EMOTION_CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8"
@@ -40,6 +43,7 @@ class FaceDetector:
         # Callbacks
         self.on_conversation_start = None
         self.on_conversation_end = None
+        self.on_face_found = None
         
         # État de détection
         self.face_detected = False
@@ -47,10 +51,11 @@ class FaceDetector:
         self.face_last_seen_time: Optional[float] = None
         self.in_conversation = False
     
-    def set_callbacks(self, on_start=None, on_end=None):
+    def set_callbacks(self, on_start=None, on_end=None, on_face_found=None):
         """Définir les callbacks pour les changements de mode"""
         self.on_conversation_start = on_start
         self.on_conversation_end = on_end
+        self.on_face_found = on_face_found
     
     def start(self):
         """Démarre la détection de visage"""
@@ -103,6 +108,13 @@ class FaceDetector:
             # Visage détecté
             if len(faces) > 0:
                 self.face_last_seen_time = current_time
+
+                if self.on_face_found:
+                    try:
+                        # On passe l'image couleur et les coordonnées
+                        self.on_face_found(frame, faces) 
+                    except Exception as e:
+                        logger.error(f"Erreur dans callback on_face_found: {e}")
                 
                 if not self.face_detected:
                     self.face_detected = True
@@ -143,25 +155,75 @@ class FaceDetector:
             time.sleep(0.1)
 
 class EmotionRecognizer:
-    """Simulateur de reconnaissance d'émotion - à remplacer par votre modèle IA"""
+    """
+    Charge un modèle TensorFlow pour reconnaître les émotions à partir d'une image
+    de visage (ROI).
+    """
     
-    def __init__(self):
-        self.emotions = ["happy", "sad", "neutral", "angry", "surprised"]
-        self.current_emotion = "neutral"
+    EMOTION_LABELS = ['surprise', 'fear', 'disgust', 'happy', 'sad', 'angry', 'neutral']
+    # La taille d'image attendue par le modèle (ex: 48x48, 64x64...)
+    INPUT_SHAPE = (100, 100) 
     
-    def recognize_emotion(self) -> str:
-        """
-        Remplacez cette méthode par votre modèle d'IA réel.
-        Exemple: analyse audio, vidéo, ou texte
-        """
-        # TODO: Implémenter votre modèle d'IA ici
-        # Par exemple avec TensorFlow, PyTorch, ou un API
-        return self.current_emotion
-    
-    def set_emotion(self, emotion: str):
-        """Pour tester manuellement"""
-        if emotion in self.emotions:
-            self.current_emotion = emotion
+    def __init__(self, model_path: str):
+        try:
+            self.model = tf.keras.models.load_model(model_path)
+            logger.info(f"Modèle d'émotion chargé depuis: {model_path}")
+            # On vérifie la forme d'entrée (exemple)
+            logger.info(f"Forme d'entrée attendue par le modèle: {self.model.input_shape}")
+        except Exception as e:
+            logger.error(f"Impossible de charger le modèle depuis {model_path}: {e}")
+            self.model = None
+            
+        # On initialise l'émotion "neutre" (index 6 dans notre liste)
+        self.last_known_emotion_index: int = self.EMOTION_LABELS.index("neutral")
+
+    def _preprocess_image(self, face_roi: np.ndarray) -> np.ndarray:
+        """Prépare le ROI du visage pour le modèle."""
+        
+      
+        # Redimensionner à la taille attendue par le modèle
+        face_resized = cv2.resize(face_roi, self.INPUT_SHAPE)
+        
+        # 3. Normaliser les pixels (entre 0 et 1)
+        face_normalized = face_resized.astype('float32') / 255.0
+
+        # 5. Ajouter la dimension "canal" (car c'est du gris)
+        face_final = np.expand_dims(face_normalized, axis=0)
+        
+        return face_final
+
+    def update_emotion_from_frame(self, face_roi: np.ndarray):
+        """Analyse un ROI de visage et met à jour l'émotion interne."""
+        if self.model is None:
+            return # Ne rien faire si le modèle n'est pas chargé
+            
+        if face_roi.size == 0:
+            logger.warning("ROI vide reçu pour l'analyse d'émotion")
+            return
+
+        try:
+            # 1. Prétraiter l'image
+            processed_face = self._preprocess_image(face_roi)
+            
+            # 2. Faire la prédiction
+            prediction = self.model.predict(processed_face)
+            
+            # 3. Obtenir l'index de l'émotion avec la plus haute probabilité
+            emotion_index = int(np.argmax(prediction[0]))
+            
+            # 4. Mettre à jour l'état interne
+            if emotion_index != self.last_known_emotion_index:
+                self.last_known_emotion_index = emotion_index
+                logger.info(f"Nouvelle émotion détectée: {self.EMOTION_LABELS[emotion_index]}")
+                logger.info(f"Index de l'émotion actuelle: {self.last_known_emotion_index}")
+
+        except Exception as e:
+            logger.error(f"Erreur lors de la prédiction d'émotion: {e}")
+
+    def get_current_emotion_index(self) -> int:
+        """Retourne l'ID (index) de la dernière émotion détectée."""
+
+        return self.last_known_emotion_index
 
 class SmartwatchBLEManager:
     def __init__(self, device_name: str = "EmotionWatch"):
@@ -169,17 +231,21 @@ class SmartwatchBLEManager:
         self.client: Optional[BleakClient] = None
         self.device_address: Optional[str] = None
         self.mode = "default"  # "default" ou "conversation"
-        self.emotion_recognizer = EmotionRecognizer()
+        self.emotion_recognizer = EmotionRecognizer(model_path="./best_model.h5")
         self.is_running = False
         self.loop: Optional[asyncio.AbstractEventLoop] = None
 
-                # Détecteur de visage
+        # Détecteur de visage
         self.face_detector = FaceDetector(detection_time=3.0, absence_time=5.0)
         self.face_detector.set_callbacks(
             on_start=self._on_face_detected,
-            on_end=self._on_face_lost
+            on_end=self._on_face_lost,
+            on_face_found=self._on_face_update
         )
-    
+
+        self.prediction_interval: float = 1.0  # Intervalle en secondes
+        self.last_prediction_time: float = 0.0 # Heure de la dernière prédiction
+
     def _on_face_detected(self):
         """Callback quand un visage est détecté pendant 3 secondes"""
         if self.loop and self.loop.is_running():
@@ -189,6 +255,35 @@ class SmartwatchBLEManager:
         """Callback quand le visage disparaît pendant 5 secondes"""
         if self.loop and self.loop.is_running():
             asyncio.run_coroutine_threadsafe(self.set_mode("default"), self.loop)
+
+    def _on_face_update(self, frame: np.ndarray, faces: list):
+        """
+        Callback déclenché par FaceDetector à chaque image contenant un visage.
+        S'exécute dans le thread de FaceDetector.
+        """
+        # On ne fait l'analyse que si on est en mode conversation
+        if self.mode == "conversation" and len(faces) == 0:
+            return
+        current_time = time.time()
+
+        if current_time - self.last_prediction_time < self.prediction_interval:
+            return  # Pas encore le temps de faire une nouvelle prédiction
+        
+        self.last_prediction_time = current_time
+        try:
+            # On prend le premier visage détecté
+            (x, y, w, h) = faces[0]
+            
+            # Extraire le ROI (Region of Interest)
+            face_roi = frame[y:y+h, x:x+w]
+            
+            # Demander au recognizer de mettre à jour son état interne
+            # C'est rapide car 'predict' est optimisé
+            self.emotion_recognizer.update_emotion_from_frame(face_roi)
+
+                
+        except Exception as e:
+            logger.warning(f"Erreur pendant la reconnaissance d'émotion: {e}")
         
     async def scan_and_connect(self) -> bool:
         """Recherche et connexion à la smartwatch"""
