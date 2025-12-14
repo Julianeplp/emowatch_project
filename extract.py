@@ -76,11 +76,62 @@ def extract_spectral(filename):
 
     return np.concatenate((np.array([pitch_mean,pitch_std]),scentroid_mean,scentroid_std,sbw_mean,sbw_std,sr_mean,sr_std,sf_mean,sf_std,sc_mean,sc_std))
 
-
+# Last version: changed by dumping all code in this function, to avoid redundant librosa.load() calls
 # Returns a numpy array/vector containing audio features of an audio "filename", for AI usage.
 # Features extracted : MFCCs, volume, zero_crossing_rate, pitch, and other spectral features.
 def extract_all(filename):
-    mfcc_features = extract_mfcc(filename)
-    temporal_features = extract_temporal(filename)
-    spectral_features = extract_spectral(filename)
-    return np.concatenate((mfcc_features,temporal_features,spectral_features))
+    y, sr = librosa.load(filename, sr=16000)
+   
+    mfcc = librosa.feature.mfcc(y=y, sr=sr, n_mfcc=n_mfcc)
+    mfcc_delta = librosa.feature.delta(mfcc)
+    mfcc_delta2 = librosa.feature.delta(mfcc, order=2)
+    # Means and stds over time (axis = 1)
+    mfcc_features = np.concatenate([np.mean(mfcc, axis=1), np.std(mfcc, axis=1), np.mean(mfcc_delta, axis=1), np.std(mfcc_delta, axis=1), np.mean(mfcc_delta2, axis=1), np.std(mfcc_delta2, axis=1)])
+
+    y = librosa.load(filename, sr=16000)[0]
+
+    # RMS value which represents the volume
+    rms = librosa.feature.rms(y=y)
+    rms_mean = np.mean(rms)
+    rms_std = np.std(rms)
+
+    # Zero-crossing rate
+    zcr = librosa.feature.zero_crossing_rate(y)
+    zcr_mean = np.mean(zcr)
+    zcr_std = np.std(zcr)
+
+    temporal_features = np.array([rms_mean, rms_std, zcr_mean, zcr_std])
+    
+    # Pitches/frequencies using piptrack
+    pitches = librosa.piptrack(y=y, sr=sr)[0] 
+    # Remove null pitches
+    pitches = pitches[pitches>0]
+    if len(pitches) > 0:  # Avoid error if complete silence
+        pitch_mean = np.mean(pitches)
+        pitch_std = np.std(pitches)
+    else:
+        pitch_mean, pitch_std = 0, 0
+
+    # Other librosa spectral features (centroid, bandwidth, rolloff, flatness, contrast)
+    spec_centroid = librosa.feature.spectral_centroid(y=y, sr=sr)
+    spec_bw = librosa.feature.spectral_bandwidth(y=y, sr=sr)
+    spec_rolloff = librosa.feature.spectral_rolloff(y=y, sr=sr)
+    spec_flatness = librosa.feature.spectral_flatness(y=y)
+    spec_contrast = librosa.feature.spectral_contrast(y=y, sr=sr)
+
+    # Again, means and stds over time
+    scentroid_mean = np.mean(spec_centroid, axis=1)
+    scentroid_std = np.std(spec_centroid, axis=1)
+    sbw_mean = np.mean(spec_bw, axis=1)
+    sbw_std = np.std(spec_bw, axis=1)
+    sr_mean = np.mean(spec_rolloff, axis=1)
+    sr_std = np.std(spec_rolloff, axis=1)
+    sf_mean = np.mean(spec_flatness, axis=1)
+    sf_std = np.std(spec_flatness, axis=1)
+    sc_mean = np.mean(spec_contrast, axis=1)
+    sc_std = np.std(spec_contrast, axis=1)
+
+    spectral_features = np.concatenate((np.array([pitch_mean,pitch_std]),scentroid_mean,scentroid_std,sbw_mean,sbw_std,sr_mean,sr_std,sf_mean,sf_std,sc_mean,sc_std))
+
+    return np.concatenate((mfcc_features, temporal_features, spectral_features))
+
