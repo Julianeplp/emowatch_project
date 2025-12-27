@@ -3,6 +3,7 @@ import torch.nn as nn
 from torchvision import transforms, models
 import cv2
 from PIL import Image
+import numpy as np
 
 MODEL_PATH = "best_efficientnet_rafdb.pth"
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -57,18 +58,23 @@ def detect_faces(frame):
         minNeighbors=5,
         minSize=(100, 100) 
     )
-    return faces
+
+    if len(faces) == 0:
+        return np.array([])
+
+    return np.array([max(faces, key=lambda face: face[2] * face[3])])
+
 
 
 def predict_emotion(face_img, model):
     """
     Prédit l'émotion à partir d'une image de visage
     
-    Args:
+    variables:
         face_img: Image BGR d'OpenCV
         model: Modèle PyTorch
         
-    Returns:
+    retourne:
         emotion_probs: dict {emotion: probability_percentage}
     """
     # Conversion BGR (OpenCV) vers RGB (PIL/PyTorch)
@@ -130,7 +136,6 @@ def main():
     # Initialiser les variables pour stocker l'emotion courante
     current_emotion = "neutral"
     current_confidence = 0.0
-    current_probs = {}
     
     while True:
         ret, frame = cap.read()
@@ -162,13 +167,12 @@ def main():
                 # Stocker pour affichage
                 current_emotion = emotion
                 current_confidence = confidence
-                current_probs = emotion_probs
                 
                 # Afficher toutes les probabilités dans la console
                 print("\n=== Probabilités des émotions ===")
                 # Trier par probabilité décroissante
                 sorted_probs = sorted(emotion_probs.items(), key=lambda x: x[1], reverse=True)
-                for emo, prob in sorted_probs:
+                for emo, prob in emotion_probs.items():
                     print(f"{emo:10s}: {prob:5.2f}%")
             
             # Dessiner le rectangle autour du visage
@@ -179,27 +183,13 @@ def main():
             label = f"{current_emotion.upper()}: {current_confidence:.1f}%"
             
             # Background pour meilleure lisibilité
-            (label_w, label_h), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.8, 2)
+            (label_w, _), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.8, 2)
             cv2.rectangle(frame, (x, y - 35), (x + label_w + 10, y), color, -1)
             
             # Texte
             cv2.putText(frame, label, (x + 5, y - 10),
                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
-            
-            # Afficher les 3 émotions les plus probables sur le côté du visage
-            if current_probs:
-                sorted_probs = sorted(current_probs.items(), key=lambda x: x[1], reverse=True)[:3]
-                y_offset = y + h + 25
-                for i, (emo, prob) in enumerate(sorted_probs):
-                    prob_text = f"{emo}: {prob:.1f}%"
-                    cv2.putText(frame, prob_text, (x, y_offset + i*20),
-                               cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
-        
-        # Afficher le nombre de visages détectés
-        info_text = f"Visages detectes: {len(faces)} | FPS: ~{int(cap.get(cv2.CAP_PROP_FPS))}"
-        cv2.putText(frame, info_text, (10, 30),
-                   cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
-        
+
         # Afficher la frame
         cv2.imshow('Detection Emotions - Appuyez sur Q pour quitter', frame)
         
