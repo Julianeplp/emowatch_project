@@ -54,6 +54,10 @@ class FaceDetector:
         if not self.cap.isOpened():
             logger.error(f"Impossible d'ouvrir la caméra {self.camera_index}")
             return
+
+        # OPTIMISATION RPI: Réduire la résolution pour garantir la fluidité
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 320)
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 240)
         
         self.is_running = True
         self.thread = threading.Thread(target=self._detection_loop, daemon=True)

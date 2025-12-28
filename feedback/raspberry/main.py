@@ -6,7 +6,8 @@ from ble_manager import SmartwatchBLEManager
 from web_server import start_web_server
 
 # --- CONFIGURATION ---
-ENABLE_BLE = False 
+ENABLE_BLE = True
+DUMMY_MODE = True
 # --- FIN CONFIGURATION ---
 
 # Configuration du logging principal
@@ -19,7 +20,8 @@ async def main():
     # 1. Créer l'instance principale du manager
     manager = SmartwatchBLEManager(
         device_name="EmotionWatch",
-        model_path="best_model.h5" # Adapter le chemin plus tard
+        model_path="best_model.h5", # Adapter le chemin plus tard
+        dummy_mode=DUMMY_MODE
     )
     
     # 2. Démarrer le serveur web dans un thread séparé

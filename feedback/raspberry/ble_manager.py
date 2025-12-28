@@ -5,28 +5,30 @@ from typing import Optional
 import logging
 import time
 import numpy as np
-
+import yaml 
 from face_detector import FaceDetector
 from emotion_recognizer import EmotionRecognizer
 
 logger = logging.getLogger(__name__)
 
-# ... (Les UUIDs sont inchangés) ...
-SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
-MODE_CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a7"
-EMOTION_CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8"
-TIME_CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26b1"
-DATE_CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26b2"
+# Chargé les UUIDs de la smartwatch dans le fichier config.yaml
+with open("config/config.yaml", "r") as f:
+    config = yaml.safe_load(f)
+    SERVICE_UUID = config["communication"]["ble"]["service_uuid"]
+    MODE_CHARACTERISTIC_UUID = config["communication"]["ble"]["mode_characteristic_uuid"]
+    EMOTION_CHARACTERISTIC_UUID = config["communication"]["ble"]["emotion_characteristic_uuid"]
+    TIME_CHARACTERISTIC_UUID = config["communication"]["ble"]["time_characteristic_uuid"]
+    DATE_CHARACTERISTIC_UUID = config["communication"]["ble"]["date_characteristic_uuid"]
 
-class SmartwatchBLEManager:
     
-    def __init__(self, device_name: str = "EmotionWatch", model_path: str = "best_model.h5"):
+class SmartwatchBLEManager:
+    def __init__(self, device_name: str = "EmotionWatch", model_path: str = "best_model.h5", dummy_mode: bool = False):
         self.device_name = device_name
         self.client: Optional[BleakClient] = None
         self.device_address: Optional[str] = None
         self.mode = "default"
         
-        self.emotion_recognizer = EmotionRecognizer(model_path=model_path)
+        self.emotion_recognizer = EmotionRecognizer(model_path=model_path, dummy_mode=dummy_mode)
         self.face_detector = FaceDetector(detection_time=3.0, absence_time=5.0)
         
         self.face_detector.set_callbacks(
@@ -61,46 +63,149 @@ class SmartwatchBLEManager:
         except Exception as e:
             logger.warning(f"Erreur dans _on_face_update: {e}")
     
+    def _on_disconnect(self, client):
+        logger.info(f"Déconnecté de {self.device_name} (Callback)")
+        self.client = None
+        # On pourrait déclencher un event ici si besoin
+
     async def scan_and_connect(self) -> bool:
-        logger.info(f"Recherche de {self.device_name}...")
+        # 1. Tentative de connexion rapide si on a déjà l'adresse
+        if self.device_address:
+            logger.info(f"Tentative de reconnexion rapide à {self.device_address}...")
+            try:
+                self.client = BleakClient(
+                    self.device_address, 
+                    timeout=15.0, 
+                    disconnected_callback=self._on_disconnect
+                )
+                await self.client.connect()
+                if self.client.is_connected:
+                    logger.info("Reconnexion rapide réussie!")
+                    await self._initialize_connection()
+                    return True
+            except Exception as e:
+                logger.warning(f"Echec reconnexion rapide: {e}")
+                self.client = None
+                # On continue vers le scan complet si ça rate
+
+        logger.info(f"Scan complet pour {self.device_name}...")
+        
+        # 2. Cycle de Scan + Connexion classique
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                device = await BleakScanner.find_device_by_filter(
+                    lambda d, ad: d.name and self.device_name in d.name,
+                    timeout=5.0 # Scan plus court (5s)
+                )
+                
+                if not device:
+                    logger.warning(f"Smartwatch non trouvée (Essai {attempt+1})")
+                    if attempt < max_retries - 1:
+                        await asyncio.sleep(1)
+                        continue
+                    return False
+
+                self.device_address = device.address # Mise à jour du cache
+                logger.info(f"Smartwatch trouvée: {device.name} ({device.address})")
+
+                self.client = BleakClient(
+                    device, 
+                    timeout=20.0, 
+                    disconnected_callback=self._on_disconnect
+                )
+                
+                logger.info(f"Connexion... (Essai {attempt+1}/{max_retries})")
+                await self.client.connect()
+                
+                if self.client.is_connected:
+                    logger.info("Connecté!")
+                    await self._initialize_connection()
+                    return True
+                else:
+                    logger.error("Connecté mais is_connected=False")
+                    
+            except Exception as e:
+                logger.error(f"Erreur connexion (Essai {attempt+1}): {e}")
+                if self.client:
+                    try: await self.client.disconnect() 
+                    except: pass
+                    self.client = None
+                
+                if attempt == max_retries - 1:
+                    return False
+                
+                await asyncio.sleep(2)
+
+        return False
+
+    async def _initialize_connection(self):
+        """Séquence d'initialisation après connexion réussie."""
+        # Augmentation du délai de stabilisation (4s pour être vraiment sûr)
+        logger.info("Stabilisation du lien BLE (4s)...")
+        await asyncio.sleep(4.0)
+        
+        logger.info("[1/3] Envoi de l'heure...")
         try:
-            devices = await BleakScanner.discover(timeout=10.0)
-            for device in devices:
-                if device.name and self.device_name in device.name:
-                    self.device_address = device.address
-                    logger.info(f"Smartwatch trouvée: {device.name} ({device.address})")
-                    break
-            if not self.device_address:
-                logger.error("Smartwatch non trouvée")
-                return False
-            self.client = BleakClient(self.device_address)
-            await self.client.connect()
-            logger.info("Connecté à la smartwatch!")
             await self.send_time()
-            await self.send_date()
-            await self.set_mode(self.mode)
-            return True
+            logger.info("[1/3] ✓ Heure envoyée avec succès")
         except Exception as e:
-            logger.error(f"Erreur de connexion: {e}")
-            return False
+            logger.error(f"[1/3] ✗ ECHEC envoi heure: {e}")
+            # On continue quand même
+        
+        await asyncio.sleep(1.0)
+        
+        logger.info("[2/3] Envoi de la date...")
+        try:
+            await self.send_date()
+            logger.info("[2/3] ✓ Date envoyée avec succès")
+        except Exception as e:
+            logger.error(f"[2/3] ✗ ECHEC envoi date: {e}")
+        
+        await asyncio.sleep(1.0)
+        
+        logger.info("[3/3] Envoi du mode initial...")
+        try:
+            await self._async_send_mode(self.mode)
+            logger.info("[3/3] ✓ Mode envoyé avec succès")
+        except Exception as e:
+            logger.error(f"[3/3] ✗ ECHEC envoi mode: {e}")
+        
+        logger.info("Séquence d'initialisation terminée!")
     
     async def send_time(self):
         if not self.client or not self.client.is_connected: return
         try:
             now = datetime.now()
+            # Format strict: HH:MM:SS (8 caractères)
             time_str = f"{now.hour:02}:{now.minute:02}:{now.second:02}"
-            await self.client.write_gatt_char(TIME_CHARACTERISTIC_UUID, time_str.encode())
-            logger.info(f"Heure envoyée: {time_str}")
-        except Exception as e: logger.error(f"Erreur d'envoi de l'heure: {e}")
+            if len(time_str) != 8:
+                # Fallback de sécurité si jamais
+                time_str = time_str[:8]
             
+            logger.debug(f"Ecriture caractéristique Time: '{time_str}'")
+            await self.client.write_gatt_char(TIME_CHARACTERISTIC_UUID, time_str.encode(), response=True)
+            logger.info(f"Heure envoyée: {time_str}")
+        except Exception as e: 
+            logger.error(f"Erreur d'envoi de l'heure: {e}")
+            raise e # On relance pour que l'appelant sache
+
     async def send_date(self):
         if not self.client or not self.client.is_connected: return
         try:
             now = datetime.now()
+            # Format strict: DD/MM/YYYY (10 caractères)
             date_str = f"{now.day:02}/{now.month:02}/{now.year:04}"
-            await self.client.write_gatt_char(DATE_CHARACTERISTIC_UUID, date_str.encode())
+            if len(date_str) != 10:
+                # Fallback de sécurité
+                date_str = date_str[:10]
+                
+            logger.debug(f"Ecriture caractéristique Date: '{date_str}'")
+            await self.client.write_gatt_char(DATE_CHARACTERISTIC_UUID, date_str.encode(), response=True)
             logger.info(f"Date envoyée: {date_str}")
-        except Exception as e: logger.error(f"Erreur d'envoi de la date: {e}")
+        except Exception as e: 
+            logger.error(f"Erreur d'envoi de la date: {e}")
+            raise e
     
     async def send_emotion(self, emotion_id: int):
         if not self.client or not self.client.is_connected or self.mode != "conversation": return
@@ -109,7 +214,7 @@ class SmartwatchBLEManager:
             logger.info(f"Émotion envoyée (ID): {emotion_id}")
         except Exception as e: logger.error(f"Erreur d'envoi de l'émotion: {e}")
     
-    async def set_mode(self, mode: str):
+    def set_mode(self, mode: str):
         """Change le mode (synchrone) et planifie l'envoi BLE si activé."""
         if mode not in ["conversation", "default"]: 
             logger.warning(f"Mode invalide: {mode}")
@@ -148,13 +253,16 @@ class SmartwatchBLEManager:
         self.loop = asyncio.get_event_loop()
         
         while self.is_running:
-            if not self.client or not self.client.is_connected:
+            # On vérifie si self.client existe ET s'il est connecté
+            if self.client is None or not self.client.is_connected:
                 logger.info("Tentative de connexion BLE...")
                 connected = await self.scan_and_connect()
                 if not connected:
-                    logger.warning("Réessai BLE dans 5 secondes...")
+                    logger.warning("Connexion échouée. Nouvelle tentative dans 5 secondes...")
                     await asyncio.sleep(5)
                     continue
+            
+            # Si on est connecté, on dort juste un peu pour ne pas surcharger la boucle
             await asyncio.sleep(1)
 
     async def start_dummy_loop(self):

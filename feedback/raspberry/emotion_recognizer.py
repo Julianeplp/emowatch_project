@@ -17,14 +17,20 @@ class EmotionRecognizer:
     EMOTION_LABELS = ['surprise', 'fear', 'disgust', 'happy', 'sad', 'angry', 'neutral']
     INPUT_SHAPE = (100, 100)
     
-    def __init__(self, model_path: str):
-        try:
-            self.model = tf.keras.models.load_model(model_path)
-            logger.info(f"Modèle d'émotion chargé depuis: {model_path}")
-            logger.info(f"Forme d'entrée attendue: (None, {self.INPUT_SHAPE[0]}, {self.INPUT_SHAPE[1]}, 3)")
-        except Exception as e:
-            logger.error(f"Impossible de charger le modèle depuis {model_path}: {e}")
-            self.model = None
+    def __init__(self, model_path: str, dummy_mode: bool = False):
+        self.dummy_mode = dummy_mode
+        self.model = None
+
+        if not self.dummy_mode:
+            try:
+                self.model = tf.keras.models.load_model(model_path)
+                logger.info(f"Modèle d'émotion chargé depuis: {model_path}")
+                logger.info(f"Forme d'entrée attendue: (None, {self.INPUT_SHAPE[0]}, {self.INPUT_SHAPE[1]}, 3)")
+            except Exception as e:
+                logger.error(f"Impossible de charger le modèle depuis {model_path}: {e}")
+                # Fallback to dummy if fail? No, better to fail loud or let user decide.
+        else:
+            logger.info("MODE DUMMY ACTIVE: Le modèle IA ne sera pas chargé. Des émotions simulées seront utilisées.")
             
         try:
             neutral_index = self.EMOTION_LABELS.index("neutral")
@@ -55,14 +61,45 @@ class EmotionRecognizer:
                 if face_roi is None: # "Poison pill" pour arrêter
                     continue
 
-                if self.model is None or face_roi.size == 0:
-                    continue
-                
-                # --- Début de l'inférence (coûteux) ---
-                processed_face = self._preprocess_image(face_roi)
-                prediction = self.model.predict(processed_face)
-                emotion_index = int(np.argmax(prediction[0]))
-                # --- Fin de l'inférence ---
+                if not self.dummy_mode:
+                    if self.model is None or face_roi.size == 0:
+                        continue
+                    
+                    # --- Début de l'inférence (coûteux) ---
+                    processed_face = self._preprocess_image(face_roi)
+                    prediction = self.model.predict(processed_face)
+                    emotion_index = int(np.argmax(prediction[0]))
+                    # --- Fin de l'inférence ---
+                else:
+                    # --- Mode Dummy "Intelligent" ---
+                    import time
+                    import random
+                    
+                    current_time = time.time()
+                    
+                    # Initialisation des variables d'état dummy si elles n'existent pas
+                    if not hasattr(self, 'dummy_next_change_time'):
+                        self.dummy_next_change_time = 0
+                        self.dummy_current_emotion_idx = 0 # Neutral
+                    
+                    # Si le temps est écoulé, on change d'émotion
+                    if current_time > self.dummy_next_change_time:
+                        # On choisit une nouvelle émotion aléatoire
+                        # On favorise "neutre" (0) ou une émotion active
+                        if random.random() < 0.3:
+                             # 30% de chance de revenir à neutre
+                             self.dummy_current_emotion_idx = 0
+                        else:
+                             # Sinon n'importe quelle autre
+                             self.dummy_current_emotion_idx = random.randint(0, len(self.EMOTION_LABELS) - 1)
+                        
+                        # On définit la durée de cette émotion (entre 2 et 5 secondes)
+                        duration = random.uniform(2.0, 5.0)
+                        self.dummy_next_change_time = current_time + duration
+                        
+                    emotion_index = self.dummy_current_emotion_idx
+                    time.sleep(0.05) # Simulation temps calcul
+                    # ------------------
 
                 if emotion_index != self.last_known_emotion_index:
                     if emotion_index < len(self.EMOTION_LABELS):
@@ -83,8 +120,8 @@ class EmotionRecognizer:
 
     def start_inference_loop(self):
         """Démarre le thread d'inférence."""
-        if self.model is None:
-            logger.warning("Modèle non chargé, inférence impossible.")
+        if self.model is None and not self.dummy_mode:
+            logger.warning("Modèle non chargé et mode Dummy inactif, inférence impossible.")
             return
         self.is_inferring = True
         self.inference_thread = threading.Thread(target=self._inference_loop, daemon=True)

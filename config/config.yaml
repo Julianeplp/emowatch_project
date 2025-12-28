@@ -31,6 +31,20 @@ paths:
   logs: "logs"
   registry_file: "models/registry.json"
 
+
+communication:
+  ble:
+    service_uuid: "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
+    mode_characteristic_uuid: "beb5483e-36e1-4688-b7f5-ea07361b26a7"
+    emotion_characteristic_uuid: "beb5483e-36e1-4688-b7f5-ea07361b26a8"
+    time_characteristic_uuid: "beb5483e-36e1-4688-b7f5-ea07361b26b1"
+    date_characteristic_uuid: "beb5483e-36e1-4688-b7f5-ea07361b26b2"
+    device_name: "EmotionWatch"
+
+debug:
+  enabled: true
+  use_dummy_model: true
+
 training:
   batch_size: 32
   epochs: 100
