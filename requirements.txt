@@ -1,4 +1,25 @@
-opencv-python
-torch
-transformers
-Pillow
+torch>=2.0.0
+torchvision>=0.15.0
+
+opencv-python-headless>=4.8.0
+
+Pillow>=10.0.0
+numpy>=1.24.0,<2.0.0
+
+# ============================================
+# NOTES D'INSTALLATION
+# ============================================
+# Sur Raspberry Pi 4, PyTorch n'est pas toujours disponible via pip standard
+# 
+# Installation recommandée sur Raspberry Pi OS (64-bit) :
+# 
+# 1. Installer les dépendances système :
+#    sudo apt-get update
+#    sudo apt-get install -y python3-pip libatlas-base-dev libopenblas-dev
+#
+# 2. Installer les packages Python :
+#    pip3 install -r requirements_rpi.txt
+#
+# Si PyTorch pose problème, essayer :
+#    pip3 install torch torchvision --extra-index-url https://download.pytorch.org/whl/cpu
+# ============================================

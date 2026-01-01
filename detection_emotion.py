@@ -7,6 +7,7 @@ import numpy as np
 
 MODEL_PATH = "best_efficientnet_rafdb.pth"
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+#dans lordre du modele 
 EMOTION_LABELS = ['surprise', 'fear', 'disgust', 'happy', 'sad', 'anger', 'neutral']
 
 print(f"Utilisation du device: {DEVICE}")
@@ -54,8 +55,8 @@ def detect_faces(frame):
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     faces = face_cascade.detectMultiScale(
         gray,
-        scaleFactor=1.1,
-        minNeighbors=5,
+        scaleFactor=1.3,
+        minNeighbors=7,
         minSize=(100, 100) 
     )
 
@@ -63,6 +64,15 @@ def detect_faces(frame):
         return np.array([])
 
     return np.array([max(faces, key=lambda face: face[2] * face[3])])
+
+def just_the_face(x, y, w, h, frame):
+    margin = int(w * 0.15)
+    y1 = max(0, y - margin)
+    y2 = min(frame.shape[0], y + h + margin)
+    x1 = max(0, x - margin)
+    x2 = min(frame.shape[1], x + w + margin)
+    
+    return frame[y1:y2, x1:x2]
 
 
 
@@ -100,11 +110,12 @@ def predict_emotion(face_img, model):
             emotion: float(prob * 100) 
             for emotion, prob in zip(EMOTION_LABELS, probs)
         }
-        
-    
-    print(emotion_probs)
-    print(max(emotion_probs))
     return emotion_probs
+
+def emotion_max(probs):
+    emotion = max(probs, key = probs.get)
+    confidence = probs[emotion]
+    return emotion, confidence
 
 
 
@@ -133,9 +144,9 @@ def main():
     
     frame_count = 0
     
-    # Initialiser les variables pour stocker l'emotion courante
     current_emotion = "neutral"
     current_confidence = 0.0
+    x, y, w, h = 0, 0, 0, 0 
     
     while True:
         ret, frame = cap.read()
@@ -146,58 +157,46 @@ def main():
         
         frame_count += 1
         
-        faces = detect_faces(frame)
+        faces_detected = detect_faces(frame)
         
-        # Pour chaque visage détecté
-        for (x, y, w, h) in faces:
-            margin = 20
-            y1 = max(0, y - margin)
-            y2 = min(frame.shape[0], y + h + margin)
-            x1 = max(0, x - margin)
-            x2 = min(frame.shape[1], x + w + margin)
+        if len(faces_detected) > 0:
+            (x, y, w, h) = faces_detected[0]
             
-            face_img = frame[y1:y2, x1:x2]
+            if frame_count % 3 == 0:
             
-            # Prédire l'émotion (seulement toutes les 3 frames pour fluidité)
-            if frame_count % 3 == 0 and face_img.size > 0:
-                emotion_probs = predict_emotion(face_img, model)                
-                emotion = max(emotion_probs, key = emotion_probs.get)
-                confidence = emotion_probs[emotion]
+                face_img = just_the_face(x, y, w, h, frame)
                 
-                # Stocker pour affichage
-                current_emotion = emotion
-                current_confidence = confidence
-                
-                # Afficher toutes les probabilités dans la console
-                print("\n=== Probabilités des émotions ===")
-                # Trier par probabilité décroissante
-                sorted_probs = sorted(emotion_probs.items(), key=lambda x: x[1], reverse=True)
-                for emo, prob in emotion_probs.items():
-                    print(f"{emo:10s}: {prob:5.2f}%")
+                if face_img.size > 0:
+                    emotion_probs = predict_emotion(face_img, model)  
+                    emotion, confidence = emotion_max(emotion_probs)              
+                    
+                    current_emotion = emotion
+                    current_confidence = confidence
+                    
+                    print(emotion_probs)
+                    print(f"{emotion}: {confidence}% \n")
+
+
+            color = COLORS.get(current_emotion, (255, 255, 255))
             
             # Dessiner le rectangle autour du visage
-            color = COLORS.get(current_emotion, (255, 255, 255))
             cv2.rectangle(frame, (x, y), (x+w, y+h), color, 3)
             
-            # Afficher l'émotion principale et la confiance
+            # Afficher l'émotion
             label = f"{current_emotion.upper()}: {current_confidence:.1f}%"
             
-            # Background pour meilleure lisibilité
+            # Background pour le texte
             (label_w, _), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.8, 2)
             cv2.rectangle(frame, (x, y - 35), (x + label_w + 10, y), color, -1)
             
             # Texte
-            cv2.putText(frame, label, (x + 5, y - 10),
-                       cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+            cv2.putText(frame, label, (x + 5, y - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
 
-        # Afficher la frame
         cv2.imshow('Detection Emotions - Appuyez sur Q pour quitter', frame)
         
-        # Quitter si 'q' est pressé
         if cv2.waitKey(1) & 0xFF == ord('q'):
             break
     
-    # Libérer les ressources
     cap.release()
     cv2.destroyAllWindows()
     print("\nProgramme termine proprement")
