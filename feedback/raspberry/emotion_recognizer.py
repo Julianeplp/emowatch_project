@@ -28,12 +28,12 @@ class EmotionRecognizer:
                 logger.info(f"Forme d'entrée attendue: (None, {self.INPUT_SHAPE[0]}, {self.INPUT_SHAPE[1]}, 3)")
             except Exception as e:
                 logger.error(f"Impossible de charger le modèle depuis {model_path}: {e}")
-                # Fallback to dummy if fail? No, better to fail loud or let user decide.
+                raise
         else:
             logger.info("MODE DUMMY ACTIVE: Le modèle IA ne sera pas chargé. Des émotions simulées seront utilisées.")
-            
+             
         try:
-            neutral_index = self.EMOTION_LABELS.index("neutral")
+            neutral_index = self.EMOTION_LABELS.index("neutral") # Neutral est toujours le 0
         except ValueError: neutral_index = 0
             
         self.last_known_emotion_index: int = neutral_index
@@ -138,6 +138,7 @@ class EmotionRecognizer:
                 pass # Le thread est déjà en train de s'arrêter
             self.inference_thread.join(timeout=2.0)
 
+    # TODO: Comprendre cette fonction
     def queue_frame_for_analysis(self, face_roi: np.ndarray):
         """
         Ajoute un frame à la file d'attente (non-bloquant).

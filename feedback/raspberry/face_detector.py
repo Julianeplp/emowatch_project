@@ -67,7 +67,7 @@ class FaceDetector:
     def stop(self):
         self.is_running = False
         if self.thread:
-            self.thread.join(timeout=2.0)
+            self.thread.join(timeout=2.0) # TODO: pourquoi 2s ?
         if self.cap:
             self.cap.release()
         cv2.destroyAllWindows()

@@ -34,7 +34,7 @@ class SmartwatchBLEManager:
         self.face_detector.set_callbacks(
             on_start=self._on_face_detected,
             on_end=self._on_face_lost,
-            on_face_found=self._on_face_update # <--- Cette liaison est la clé
+            on_face_found=self._on_face_update
         )
         
         self.is_running = False
@@ -66,7 +66,6 @@ class SmartwatchBLEManager:
     def _on_disconnect(self, client):
         logger.info(f"Déconnecté de {self.device_name} (Callback)")
         self.client = None
-        # On pourrait déclencher un event ici si besoin
 
     async def scan_and_connect(self) -> bool:
         # 1. Tentative de connexion rapide si on a déjà l'adresse
@@ -188,7 +187,7 @@ class SmartwatchBLEManager:
             logger.info(f"Heure envoyée: {time_str}")
         except Exception as e: 
             logger.error(f"Erreur d'envoi de l'heure: {e}")
-            raise e # On relance pour que l'appelant sache
+            raise e
 
     async def send_date(self):
         if not self.client or not self.client.is_connected: return
@@ -212,7 +211,9 @@ class SmartwatchBLEManager:
         try:
             await self.client.write_gatt_char(EMOTION_CHARACTERISTIC_UUID, emotion_id.to_bytes(1, byteorder='little'))
             logger.info(f"Émotion envoyée (ID): {emotion_id}")
-        except Exception as e: logger.error(f"Erreur d'envoi de l'émotion: {e}")
+        except Exception as e: 
+            logger.error(f"Erreur d'envoi de l'émotion: {e}")
+            raise e
     
     def set_mode(self, mode: str):
         """Change le mode (synchrone) et planifie l'envoi BLE si activé."""
@@ -222,7 +223,6 @@ class SmartwatchBLEManager:
         
         self.mode = mode
         logger.info(f"Mode changé: {mode}")
-
 
         if self.ble_enabled and self.loop and self.loop.is_running():
             logger.debug("Planification de l'envoi du mode BLE...")
@@ -238,6 +238,7 @@ class SmartwatchBLEManager:
         except Exception as e:
             logger.error(f"Erreur d'envoi du mode BLE: {e}")
 
+    # TODO: le delay d'envoie doit être configurable
     async def emotion_loop(self):
         """Boucle pour envoyer les émotions (BLE) toutes les 2 secondes"""
         while self.is_running:
@@ -248,7 +249,6 @@ class SmartwatchBLEManager:
             
     async def start(self):
         """Démarre le gestionnaire BLE (uniquement la boucle BLE)."""
-        # <--- MODIFIÉ: On enlève face_detector.start()
         self.is_running = True
         self.loop = asyncio.get_event_loop()
         
@@ -265,7 +265,7 @@ class SmartwatchBLEManager:
             # Si on est connecté, on dort juste un peu pour ne pas surcharger la boucle
             await asyncio.sleep(1)
 
-    async def start_dummy_loop(self):
+    async def start_without_BLE(self):
         """Démarre une boucle asyncio 'vide' pour les callbacks si BLE est désactivé."""
         self.is_running = True
         self.ble_enabled = False # Confirme que le BLE est désactivé
@@ -273,7 +273,7 @@ class SmartwatchBLEManager:
         logger.info("Mode BLE désactivé. L'application tourne (analyse IA + Web).")
         
         while self.is_running:
-            await asyncio.sleep(3600) # Garde la boucle asyncio en vie
+            await asyncio.sleep(1) # Garde la boucle asyncio en vie
             
     async def stop(self):
         """Arrête le gestionnaire BLE."""

@@ -45,14 +45,14 @@ async def main():
         if ENABLE_BLE:
             logger.info("Mode BLE activé. Démarrage des services Bluetooth.")
             # Démarrer la boucle d'envoi d'émotions (BLE)
-            emotion_task = asyncio.create_task(manager.emotion_loop())
+            emotion_task = asyncio.create_task(manager.emotion_loop()) #TODO: on devrait pouvoir configurer le delay d'envoi
             
             # Démarrer la boucle principale du manager (connexion BLE)
             await manager.start()
         
         else:
             # Cela garde la boucle asyncio en vie pour les callbacks
-            await manager.start_dummy_loop()
+            await manager.start_without_BLE()
 
     except KeyboardInterrupt:
         logger.info("Arrêt demandé par l'utilisateur...")
