@@ -8,6 +8,8 @@ import numpy as np
 import yaml 
 from face_detector import FaceDetector
 from emotion_recognizer import EmotionRecognizer
+from audio_input import AudioInput
+from audio_emotion_recognizer import AudioEmotionRecognizer
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +32,18 @@ class SmartwatchBLEManager:
         
         self.emotion_recognizer = EmotionRecognizer(model_path=model_path, dummy_mode=dummy_mode)
         self.face_detector = FaceDetector(detection_time=3.0, absence_time=5.0, camera_index=camera_index, video_server=video_server)
+
+        # --- Audio ---
+        # On peut configurer le mode via config.yaml idéalement, mais ici on hardcode ou on met des defaults
+        # Pour l'instant on tente LOCAL si possible, sinon TCP ? Ou les deux ?
+        # L'utilisateur a demandé "soit par tcp ... ou micro local".
+        # On va supposer TCP par défaut pour le dev remote, ou LOCAL si précisé.
+        # On initialise en mode TCP par défaut pour l'instant, modifiable.
+        self.audio_input = AudioInput(mode="TCP", port=8889) 
+        self.audio_emotion_recognizer = AudioEmotionRecognizer()
+        
+        self.audio_input.start()
+        # -------------
         
         self.face_detector.set_callbacks(
             on_start=self._on_face_detected,
@@ -243,8 +257,23 @@ class SmartwatchBLEManager:
         """Boucle pour envoyer les émotions (BLE) toutes les 2 secondes"""
         while self.is_running:
             if self.mode == "conversation" and self.client and self.client.is_connected:
-                emotion_id = self.emotion_recognizer.get_current_emotion_index()
-                await self.send_emotion(emotion_id)
+                # 1. Emotion Visuelle
+                visual_emotion_id = self.emotion_recognizer.get_current_emotion_index()
+                
+                # 2. Emotion Audio
+                audio_block = self.audio_input.get_audio_block()
+                audio_emotion_idx, audio_emotion_label = self.audio_emotion_recognizer.predict_emotion(audio_block)
+                
+                if audio_emotion_label != "neutral":
+                     logger.info(f"Emotion Audio détectée: {audio_emotion_label} ({audio_emotion_idx})")
+                
+                # TODO: Fusionner les deux émotions ?
+                # Pour l'instant on envoie juste la visuelle comme avant, ou on alterne ?
+                # L'utilisateur n'a pas spécifié la fusion. On va logger l'audio pour l'instant.
+                # Si on veut envoyer l'audio, il faudrait savoir comment la montre gère ça.
+                # On garde le comportement existant (visuel) pour l'envoi BLE pour ne pas casser.
+                
+                await self.send_emotion(visual_emotion_id)
             await asyncio.sleep(2)
             
     async def start(self):
@@ -279,6 +308,7 @@ class SmartwatchBLEManager:
         """Arrête le gestionnaire BLE."""
         # <--- MODIFIÉ: On enlève face_detector.stop()
         self.is_running = False
+        self.audio_input.stop() # Arrêt audio
         if self.client and self.client.is_connected:
             await self.client.disconnect()
             logger.info("Déconnecté")

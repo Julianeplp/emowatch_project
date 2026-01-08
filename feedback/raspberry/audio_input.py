@@ -1,0 +1,208 @@
+import socket
+import threading
+import time
+import queue
+import logging
+import numpy as np
+from typing import Optional
+
+logger = logging.getLogger(__name__)
+
+try:
+    import pyaudio
+except ImportError:
+    logger.warning("PyAudio not found. Local microphone mode will not work.")
+    pyaudio = None
+
+class AudioInput:
+    """
+    Gère l'acquisition audio soit via un flux TCP, soit via le microphone local.
+    Maintient un buffer glissant des 3 dernières secondes.
+    """
+    
+    def __init__(self, mode: str = "TCP", port: int = 8889, sample_rate: int = 16000, channels: int = 1, chunk_size: int = 1024):
+        self.mode = mode.upper()
+        self.port = port
+        self.sample_rate = sample_rate
+        self.channels = channels
+        self.chunk_size = chunk_size
+        
+        self.is_running = False
+        self.thread: Optional[threading.Thread] = None
+        
+        # Buffer circulaire pour 3 secondes d'audio
+        # Taille du buffer en nombre d'échantillons
+        self.buffer_duration = 3.0 # secondes
+        self.buffer_size = int(self.sample_rate * self.buffer_duration)
+        self.audio_buffer = np.zeros(self.buffer_size, dtype=np.float32)
+        self.buffer_lock = threading.Lock()
+        self.buffer_index = 0
+        
+        # TCP specific
+        self.server_socket = None
+        
+        # Local Microphone specific
+        self.pa = None
+        self.stream = None
+
+    def start(self):
+        if self.is_running:
+            return
+        
+        self.is_running = True
+        
+        if self.mode == "TCP":
+            self.thread = threading.Thread(target=self._run_tcp_server, daemon=True)
+            self.thread.start()
+            logger.info(f"[Audio] Serveur TCP démarré sur le port {self.port}")
+            
+        elif self.mode == "LOCAL":
+            if pyaudio is None:
+                logger.error("[Audio] PyAudio manquant, impossible de démarrer en mode LOCAL")
+                self.is_running = False
+                return
+            self.thread = threading.Thread(target=self._run_local_mic, daemon=True)
+            self.thread.start()
+            logger.info("[Audio] Capture microphone local démarrée")
+            
+        else:
+            logger.error(f"[Audio] Mode inconnu: {self.mode}")
+            self.is_running = False
+
+    def stop(self):
+        self.is_running = False
+        
+        if self.server_socket:
+            try:
+                self.server_socket.close()
+            except:
+                pass
+        
+        if self.stream:
+            try:
+                self.stream.stop_stream()
+                self.stream.close()
+            except:
+                pass
+                
+        if self.pa:
+            try:
+                self.pa.terminate()
+            except:
+                pass
+
+        if self.thread:
+            self.thread.join(timeout=2.0)
+            
+        logger.info("[Audio] Arrêté")
+
+    def get_audio_block(self) -> np.ndarray:
+        """
+        Récupère les 3 dernières secondes d'audio.
+        Retourne un tableau numpy de float32.
+        """
+        with self.buffer_lock:
+            # On veut retourner le buffer ordonné chronologiquement
+            # Le buffer est circulaire, donc on doit le réarranger
+            return np.roll(self.audio_buffer, -self.buffer_index)
+
+    def _update_buffer(self, new_data: np.ndarray):
+        """
+        Ajoute de nouvelles données au buffer circulaire.
+        new_data doit être un tableau numpy de float32.
+        """
+        if new_data.size == 0:
+            return
+            
+        with self.buffer_lock:
+            # Si les nouvelles données sont plus grandes que le buffer, on garde juste la fin
+            if new_data.size >= self.buffer_size:
+                self.audio_buffer[:] = new_data[-self.buffer_size:]
+                self.buffer_index = 0
+            else:
+                # Sinon on remplit circulairement
+                remaining_space = self.buffer_size - self.buffer_index
+                
+                if new_data.size <= remaining_space:
+                    self.audio_buffer[self.buffer_index:self.buffer_index + new_data.size] = new_data
+                    self.buffer_index += new_data.size
+                else:
+                    # On remplit jusqu'à la fin
+                    self.audio_buffer[self.buffer_index:] = new_data[:remaining_space]
+                    # Et on boucle au début
+                    overflow = new_data.size - remaining_space
+                    self.audio_buffer[:overflow] = new_data[remaining_space:]
+                    self.buffer_index = overflow
+                    
+            if self.buffer_index >= self.buffer_size:
+                self.buffer_index = 0
+
+    def _run_tcp_server(self):
+        self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        
+        try:
+            self.server_socket.bind(('0.0.0.0', self.port))
+            self.server_socket.listen(1)
+        except Exception as e:
+            logger.error(f"[Audio] Erreur bind TCP: {e}")
+            self.is_running = False
+            return
+
+        while self.is_running:
+            try:
+                self.server_socket.settimeout(1.0)
+                try:
+                    conn, addr = self.server_socket.accept()
+                except socket.timeout:
+                    continue
+                
+                logger.info(f"[Audio] Connexion acceptée de {addr}")
+                self._handle_tcp_client(conn)
+                
+            except Exception as e:
+                logger.error(f"[Audio] Erreur accept: {e}")
+
+    def _handle_tcp_client(self, conn):
+        try:
+            while self.is_running:
+                # On lit par chunks
+                data = conn.recv(4096)
+                if not data:
+                    break
+                
+                # Supposons que les données arrivent en int16 (standard PCM)
+                # On convertit en float32 normalisé entre -1 et 1
+                audio_chunk = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
+                self._update_buffer(audio_chunk)
+                
+        except Exception as e:
+            logger.error(f"[Audio] Erreur client TCP: {e}")
+        finally:
+            conn.close()
+            logger.info("[Audio] Connexion client fermée")
+
+    def _run_local_mic(self):
+        self.pa = pyaudio.PyAudio()
+        
+        try:
+            self.stream = self.pa.open(
+                format=pyaudio.paInt16,
+                channels=self.channels,
+                rate=self.sample_rate,
+                input=True,
+                frames_per_buffer=self.chunk_size
+            )
+        except Exception as e:
+            logger.error(f"[Audio] Erreur ouverture micro: {e}")
+            self.is_running = False
+            return
+
+        while self.is_running:
+            try:
+                data = self.stream.read(self.chunk_size, exception_on_overflow=False)
+                audio_chunk = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
+                self._update_buffer(audio_chunk)
+            except Exception as e:
+                logger.error(f"[Audio] Erreur lecture micro: {e}")
+                time.sleep(0.1)
