@@ -6,6 +6,7 @@ import threading
 
 # On importe le *type* du manager, pas l'instance
 from ble_manager import SmartwatchBLEManager
+from config_loader import config
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,49 @@ def generate_video_frames(manager: SmartwatchBLEManager):
         yield (b'--frame\r\n'
                b'Content-Type: image/jpeg\r\n\r\n' + bytearray(encoded_image) + b'\r\n')
 
+def generate_audio(manager: SmartwatchBLEManager):
+    """Générateur pour le flux audio (WAV streaming)."""
+    # En-tête WAV fictif ou streaming brut ?
+    # Pour simplifier, on envoie souvent du PCM brut ou un header WAV répété.
+    # Mais les navigateurs préfèrent souvent un seul header WAV au début puis des data.
+    
+    audio_input = manager.audio_input
+    if not audio_input:
+        return
+
+    q = audio_input.subscribe()
+    
+    # WAV Header (16kHz, 16bit, Mono)
+    # C'est un header "infini" (length=0xFFFFFFFF) ou juste on stream sans header si le client supporte
+    # On va tenter d'envoyer un header WAV standard au début
+    
+    sample_rate = 16000
+    channels = 1
+    bits_per_sample = 16
+    
+    # Petit header WAV manuel
+    header = b'RIFF' + b'\xff\xff\xff\xff' + b'WAVEfmt ' + b'\x10\x00\x00\x00' + \
+             b'\x01\x00' + b'\x01\x00' + \
+             (sample_rate).to_bytes(4, 'little') + \
+             (sample_rate * channels * bits_per_sample // 8).to_bytes(4, 'little') + \
+             (channels * bits_per_sample // 8).to_bytes(2, 'little') + \
+             (bits_per_sample).to_bytes(2, 'little') + \
+             b'data' + b'\xff\xff\xff\xff'
+             
+    yield header
+    
+    try:
+        while True:
+            try:
+                # Récupère un chunk (bytes)
+                chunk = q.get(timeout=1.0)
+                yield chunk
+            except:
+                # Timeout ou autre, on continue
+                continue
+    finally:
+        audio_input.unsubscribe(q)
+
 def create_app(manager_instance: SmartwatchBLEManager):
     """Crée l'application Flask et définit les routes."""
     app = Flask(__name__)
@@ -69,12 +113,20 @@ def create_app(manager_instance: SmartwatchBLEManager):
             generate_video_frames(manager_instance),
             mimetype='multipart/x-mixed-replace; boundary=frame'
         )
+
+    @app.route('/audio_feed')
+    def audio_feed():
+        """Route pour le flux audio."""
+        return Response(
+            generate_audio(manager_instance),
+            mimetype='audio/wav'
+        )
     
     return app
 
 def start_web_server(manager_instance: SmartwatchBLEManager):
     """Lance le serveur Flask dans un thread séparé."""
     app = create_app(manager_instance)
-    logger.info("Démarrage du serveur web sur http://0.0.0.0:5000")
+    logger.info(f"Démarrage du serveur web sur http://{config.web_server.host}:{config.web_server.port}")
     # Note: host='0.0.0.0' le rend accessible sur votre réseau local
-    app.run(host='0.0.0.0', port=5000, debug=False, use_reloader=False)
+    app.run(host=config.web_server.host, port=config.web_server.port, debug=False, use_reloader=False)

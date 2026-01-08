@@ -1,3 +1,31 @@
+debug:
+  video: true
+
+audio:
+  mode: "TCP" # "TCP" or "LOCAL"
+  port: 8889
+  sample_rate: 16000
+  channels: 1
+  chunk_size: 1024
+
+video:
+  port: 8888
+  width: 320
+  height: 240
+
+face_detection:
+  detection_time: 3.0
+  absence_time: 5.0
+  camera_index: 0 # 0 for local cam, -1 for network video stream
+
+emotion_recognition:
+  model_path: "best_model.h5"
+  dummy_mode: false
+
+web_server:
+  port: 5000
+  host: "0.0.0.0"
+
 communication:
   ble:
     service_uuid: "caf9c3ee-6356-4726-a47a-62d9cd29c80b"

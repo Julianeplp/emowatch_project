@@ -4,16 +4,17 @@ import logging
 import time
 from typing import Optional
 import numpy as np
+from config_loader import config
 
 logger = logging.getLogger(__name__)
 
 class FaceDetector:
     """Détecteur de visage pour activer/désactiver le mode conversation"""
     
-    def __init__(self, detection_time: float = 3.0, absence_time: float = 5.0, camera_index: int = 0, video_server=None):
-        self.detection_time = detection_time
-        self.absence_time = absence_time
-        self.camera_index = camera_index
+    def __init__(self, detection_time: float = None, absence_time: float = None, camera_index: int = None, video_server=None):
+        self.detection_time = detection_time if detection_time is not None else config.face_detection.detection_time
+        self.absence_time = absence_time if absence_time is not None else config.face_detection.absence_time
+        self.camera_index = camera_index if camera_index is not None else config.face_detection.camera_index
         self.video_server = video_server
         
         # Charger le classificateur Haar Cascade

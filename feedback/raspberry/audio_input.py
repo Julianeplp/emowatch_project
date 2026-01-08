@@ -8,6 +8,8 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
+from config_loader import config
+
 try:
     import pyaudio
 except ImportError:
@@ -20,12 +22,12 @@ class AudioInput:
     Maintient un buffer glissant des 3 dernières secondes.
     """
     
-    def __init__(self, mode: str = "TCP", port: int = 8889, sample_rate: int = 16000, channels: int = 1, chunk_size: int = 1024):
-        self.mode = mode.upper()
-        self.port = port
-        self.sample_rate = sample_rate
-        self.channels = channels
-        self.chunk_size = chunk_size
+    def __init__(self, mode: str = None, port: int = None, sample_rate: int = None, channels: int = None, chunk_size: int = None):
+        self.mode = (mode if mode else config.audio.mode).upper()
+        self.port = port if port else config.audio.port
+        self.sample_rate = sample_rate if sample_rate else config.audio.sample_rate
+        self.channels = channels if channels else config.audio.channels
+        self.chunk_size = chunk_size if chunk_size else config.audio.chunk_size
         
         self.is_running = False
         self.thread: Optional[threading.Thread] = None
@@ -37,6 +39,10 @@ class AudioInput:
         self.audio_buffer = np.zeros(self.buffer_size, dtype=np.float32)
         self.buffer_lock = threading.Lock()
         self.buffer_index = 0
+        
+        # Subscriptions for streaming
+        self.subscribers = []
+        self.subscribers_lock = threading.Lock()
         
         # TCP specific
         self.server_socket = None
@@ -106,6 +112,34 @@ class AudioInput:
             # Le buffer est circulaire, donc on doit le réarranger
             return np.roll(self.audio_buffer, -self.buffer_index)
 
+    def subscribe(self) -> queue.Queue:
+        """
+        Retourne une Queue qui recevra les chunks audio (bytes) en temps réel.
+        """
+        q = queue.Queue()
+        with self.subscribers_lock:
+            self.subscribers.append(q)
+        return q
+
+    def unsubscribe(self, q: queue.Queue):
+        with self.subscribers_lock:
+            if q in self.subscribers:
+                self.subscribers.remove(q)
+
+    def _notify_subscribers(self, audio_chunk: np.ndarray):
+        """
+        Convertit le chunk en bytes (PCM 16-bit) et l'envoie aux abonnés.
+        """
+        # Conversion float32 -> int16 pour le streaming WAV standard
+        pcm_data = (audio_chunk * 32767).astype(np.int16).tobytes()
+        
+        with self.subscribers_lock:
+            for q in self.subscribers:
+                try:
+                    q.put_nowait(pcm_data)
+                except queue.Full:
+                    pass # Drop frame if consumer is too slow
+
     def _update_buffer(self, new_data: np.ndarray):
         """
         Ajoute de nouvelles données au buffer circulaire.
@@ -114,6 +148,7 @@ class AudioInput:
         if new_data.size == 0:
             return
             
+        # 1. Mise à jour du buffer circulaire (pour l'IA)
         with self.buffer_lock:
             # Si les nouvelles données sont plus grandes que le buffer, on garde juste la fin
             if new_data.size >= self.buffer_size:
@@ -136,6 +171,9 @@ class AudioInput:
                     
             if self.buffer_index >= self.buffer_size:
                 self.buffer_index = 0
+        
+        # 2. Notification des abonnés (pour le Web Streaming)
+        self._notify_subscribers(new_data)
 
     def _run_tcp_server(self):
         self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

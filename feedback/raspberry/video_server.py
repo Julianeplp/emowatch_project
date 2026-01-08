@@ -10,11 +10,13 @@ except ImportError:
     print("============ ERREUR MANQUANTE ============")
     print("Les modules 'opencv-python' et 'numpy' sont nécessaires pour la vidéo.")
     sys.exit(1)
+    sys.exit(1)
 
+from config_loader import config
 class VideoServer:
-    def __init__(self, port=8888):
+    def __init__(self, port=None):
         self.host = '0.0.0.0'
-        self.port = port
+        self.port = port if port else config.video.port
         self.is_running = False
         self.latest_frame = None
         self.frame_lock = threading.Lock()
@@ -91,11 +93,12 @@ class VideoServer:
                     with self.frame_lock:
                         self.latest_frame = frame
                     
-                    # Affichage debug local (optionnel, peut être commenté si headless)
-                    cv2.imshow('Video Stream Debug', frame)
-                    if cv2.waitKey(1) & 0xFF == ord('q'):
-                        self.stop()
-                        break
+                    if config.debug.video:
+                        # Affichage debug local (optionnel, peut être commenté si headless)
+                        cv2.imshow('Video Stream Debug', frame)
+                        if cv2.waitKey(1) & 0xFF == ord('q'):
+                            self.stop()
+                            break
                 
         except Exception as e:
             print(f"[Video] Erreur client: {e}")

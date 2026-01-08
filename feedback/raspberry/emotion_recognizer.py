@@ -5,6 +5,7 @@ import logging
 import queue
 import threading
 from typing import Optional
+from config_loader import config
 
 logger = logging.getLogger(__name__)
 
@@ -17,17 +18,19 @@ class EmotionRecognizer:
     EMOTION_LABELS = ['surprise', 'fear', 'disgust', 'happy', 'sad', 'angry', 'neutral']
     INPUT_SHAPE = (100, 100)
     
-    def __init__(self, model_path: str, dummy_mode: bool = False):
-        self.dummy_mode = dummy_mode
+    def __init__(self, model_path: str = None, dummy_mode: bool = None):
+        self.dummy_mode = dummy_mode if dummy_mode is not None else config.emotion_recognition.dummy_mode
         self.model = None
+        
+        _model_path = model_path if model_path else config.emotion_recognition.model_path
 
         if not self.dummy_mode:
             try:
-                self.model = tf.keras.models.load_model(model_path)
-                logger.info(f"Modèle d'émotion chargé depuis: {model_path}")
+                self.model = tf.keras.models.load_model(_model_path)
+                logger.info(f"Modèle d'émotion chargé depuis: {_model_path}")
                 logger.info(f"Forme d'entrée attendue: (None, {self.INPUT_SHAPE[0]}, {self.INPUT_SHAPE[1]}, 3)")
             except Exception as e:
-                logger.error(f"Impossible de charger le modèle depuis {model_path}: {e}")
+                logger.error(f"Impossible de charger le modèle depuis {_model_path}: {e}")
                 raise
         else:
             logger.info("MODE DUMMY ACTIVE: Le modèle IA ne sera pas chargé. Des émotions simulées seront utilisées.")

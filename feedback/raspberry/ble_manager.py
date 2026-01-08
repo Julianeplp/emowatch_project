@@ -10,36 +10,48 @@ from face_detector import FaceDetector
 from emotion_recognizer import EmotionRecognizer
 from audio_input import AudioInput
 from audio_emotion_recognizer import AudioEmotionRecognizer
+from config_loader import config
 
 logger = logging.getLogger(__name__)
 
-# Chargé les UUIDs de la smartwatch dans le fichier config.yaml
-with open("config/config.yaml", "r") as f:
-    config = yaml.safe_load(f)
-    SERVICE_UUID = config["communication"]["ble"]["service_uuid"]
-    MODE_CHARACTERISTIC_UUID = config["communication"]["ble"]["mode_characteristic_uuid"]
-    EMOTION_CHARACTERISTIC_UUID = config["communication"]["ble"]["emotion_characteristic_uuid"]
-    TIME_CHARACTERISTIC_UUID = config["communication"]["ble"]["time_characteristic_uuid"]
-    DATE_CHARACTERISTIC_UUID = config["communication"]["ble"]["date_characteristic_uuid"]
+# UUIDs depuis la config
+SERVICE_UUID = config.communication.ble.service_uuid
+MODE_CHARACTERISTIC_UUID = config.communication.ble.mode_characteristic_uuid
+EMOTION_CHARACTERISTIC_UUID = config.communication.ble.emotion_characteristic_uuid
+TIME_CHARACTERISTIC_UUID = config.communication.ble.time_characteristic_uuid
+DATE_CHARACTERISTIC_UUID = config.communication.ble.date_characteristic_uuid
 
     
+    
 class SmartwatchBLEManager:
-    def __init__(self, device_name: str = "EmotionWatch", model_path: str = "best_model.h5", dummy_mode: bool = False, video_server=None, camera_index=0):
-        self.device_name = device_name
+    def __init__(self, device_name: str = None, model_path: str = None, dummy_mode: bool = None, video_server=None, camera_index=None):
+        # Valeurs par défaut depuis la config si non fournies
+        self.device_name = device_name if device_name else config.communication.ble.device_name
+        
+        _model_path = model_path if model_path else config.emotion_recognition.model_path
+        _dummy_mode = dummy_mode if dummy_mode is not None else config.emotion_recognition.dummy_mode
+        _camera_index = camera_index if camera_index is not None else config.face_detection.camera_index
+        
         self.client: Optional[BleakClient] = None
         self.device_address: Optional[str] = None
         self.mode = "default"
         
-        self.emotion_recognizer = EmotionRecognizer(model_path=model_path, dummy_mode=dummy_mode)
-        self.face_detector = FaceDetector(detection_time=3.0, absence_time=5.0, camera_index=camera_index, video_server=video_server)
+        self.emotion_recognizer = EmotionRecognizer(model_path=_model_path, dummy_mode=_dummy_mode)
+        self.face_detector = FaceDetector(
+            detection_time=config.face_detection.detection_time, 
+            absence_time=config.face_detection.absence_time, 
+            camera_index=_camera_index, 
+            video_server=video_server
+        )
 
         # --- Audio ---
-        # On peut configurer le mode via config.yaml idéalement, mais ici on hardcode ou on met des defaults
-        # Pour l'instant on tente LOCAL si possible, sinon TCP ? Ou les deux ?
-        # L'utilisateur a demandé "soit par tcp ... ou micro local".
-        # On va supposer TCP par défaut pour le dev remote, ou LOCAL si précisé.
-        # On initialise en mode TCP par défaut pour l'instant, modifiable.
-        self.audio_input = AudioInput(mode="TCP", port=8889) 
+        self.audio_input = AudioInput(
+            mode=config.audio.mode, 
+            port=config.audio.port,
+            sample_rate=config.audio.sample_rate,
+            channels=config.audio.channels,
+            chunk_size=config.audio.chunk_size
+        ) 
         self.audio_emotion_recognizer = AudioEmotionRecognizer()
         
         self.audio_input.start()

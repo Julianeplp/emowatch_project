@@ -10,5 +10,10 @@
 <body>
     <h1>Flux de Reconnaissance d'Émotions</h1>
     <img src="{{ url_for('video_feed') }}">
+    <br>
+    <audio controls autoplay>
+        <source src="{{ url_for('audio_feed') }}" type="audio/wav">
+        Votre navigateur ne supporte pas l'élément audio.
+    </audio>
 </body>
 </html>
