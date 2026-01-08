@@ -4,9 +4,10 @@ import threading
 
 from ble_manager import SmartwatchBLEManager
 from web_server import start_web_server
+from video_server import VideoServer
 
 # --- CONFIGURATION ---
-ENABLE_BLE = True
+ENABLE_BLE = False
 DUMMY_MODE = True
 # --- FIN CONFIGURATION ---
 
@@ -17,11 +18,17 @@ logger = logging.getLogger(__name__)
 async def main():
     """Fonction principale asynchrone"""
     
+    # 0. Démarrer le serveur vidéo (pour le flux entrant du DAQ)
+    video_server = VideoServer()
+    video_server.start()
+    
     # 1. Créer l'instance principale du manager
     manager = SmartwatchBLEManager(
         device_name="EmotionWatch",
         model_path="best_model.h5", # Adapter le chemin plus tard
-        dummy_mode=DUMMY_MODE
+        dummy_mode=DUMMY_MODE,
+        video_server=video_server,
+        camera_index=-1 # Utiliser le flux vidéo réseau
     )
     
     # 2. Démarrer le serveur web dans un thread séparé
@@ -63,6 +70,7 @@ async def main():
         # Arrêter les threads dans l'ordre inverse
         manager.face_detector.stop()
         manager.emotion_recognizer.stop_inference_loop()
+        video_server.stop()
         
         if ENABLE_BLE and emotion_task:
             logger.info("Arrêt des tâches BLE...")

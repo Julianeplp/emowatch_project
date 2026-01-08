@@ -22,14 +22,14 @@ with open("config/config.yaml", "r") as f:
 
     
 class SmartwatchBLEManager:
-    def __init__(self, device_name: str = "EmotionWatch", model_path: str = "best_model.h5", dummy_mode: bool = False):
+    def __init__(self, device_name: str = "EmotionWatch", model_path: str = "best_model.h5", dummy_mode: bool = False, video_server=None, camera_index=0):
         self.device_name = device_name
         self.client: Optional[BleakClient] = None
         self.device_address: Optional[str] = None
         self.mode = "default"
         
         self.emotion_recognizer = EmotionRecognizer(model_path=model_path, dummy_mode=dummy_mode)
-        self.face_detector = FaceDetector(detection_time=3.0, absence_time=5.0)
+        self.face_detector = FaceDetector(detection_time=3.0, absence_time=5.0, camera_index=camera_index, video_server=video_server)
         
         self.face_detector.set_callbacks(
             on_start=self._on_face_detected,

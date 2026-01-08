@@ -40,6 +40,7 @@ PORT_AUDIO = 8889
 SAMPLE_RATE = 16000
 CHANNELS = 1
 FORMAT = pyaudio.paInt16 
+VOLUME_GAIN = 4.0 # Facteur d'amplification 
 
 def handle_audio(conn, addr):
     print(f"[Audio] Connexion acceptée de {addr}")
@@ -64,6 +65,22 @@ def handle_audio(conn, addr):
             if not data:
                 break
             
+            # 0. Amplification numérique
+            count = len(data) // 2
+            if count > 0:
+                shorts = struct.unpack(f"<{count}h", data)
+                
+                # Appliquer le gain et clamper pour éviter l'overflow
+                boosted_shorts = []
+                for s in shorts:
+                    val = int(s * VOLUME_GAIN)
+                    if val > 32767: val = 32767
+                    elif val < -32768: val = -32768
+                    boosted_shorts.append(val)
+                
+                # Re-packer en bytes pour la lecture
+                data = struct.pack(f"<{count}h", *boosted_shorts)
+
             # 1. Jouer le son
             stream.write(data)
             
@@ -99,6 +116,14 @@ def handle_audio(conn, addr):
             pass
         conn.close()
 
+try:
+    import cv2
+    import numpy as np
+except ImportError:
+    print("============ ERREUR MANQUANTE ============")
+    print("Les modules 'opencv-python' et 'numpy' sont nécessaires pour la vidéo.")
+    sys.exit(1)
+
 def handle_video(conn, addr):
     print(f"[Video] Connexion acceptée de {addr}")
     try:
@@ -115,6 +140,15 @@ def handle_video(conn, addr):
                 if not packet: return
                 image_data += packet
             
+            # Décodage et affichage avec OpenCV
+            nparr = np.frombuffer(image_data, np.uint8)
+            frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+            
+            if frame is not None:
+                cv2.imshow('Video Stream Debug', frame)
+                if cv2.waitKey(1) & 0xFF == ord('q'):
+                    break
+            
             frame_count += 1
             if frame_count % 10 == 0:
                 # \r pour ne pas casser la ligne du VU-meter audio
@@ -126,6 +160,7 @@ def handle_video(conn, addr):
     finally:
         print("[Video] Connexion fermée")
         conn.close()
+        cv2.destroyAllWindows()
 
 def start_server(port, handler_func, name):
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

@@ -10,10 +10,11 @@ logger = logging.getLogger(__name__)
 class FaceDetector:
     """Détecteur de visage pour activer/désactiver le mode conversation"""
     
-    def __init__(self, detection_time: float = 3.0, absence_time: float = 5.0, camera_index: int = 0):
+    def __init__(self, detection_time: float = 3.0, absence_time: float = 5.0, camera_index: int = 0, video_server=None):
         self.detection_time = detection_time
         self.absence_time = absence_time
         self.camera_index = camera_index
+        self.video_server = video_server
         
         # Charger le classificateur Haar Cascade
         self.face_cascade = cv2.CascadeClassifier(
@@ -49,15 +50,21 @@ class FaceDetector:
         if self.is_running:
             logger.warning("La détection est déjà en cours")
             return
-        
-        self.cap = cv2.VideoCapture(self.camera_index)
-        if not self.cap.isOpened():
-            logger.error(f"Impossible d'ouvrir la caméra {self.camera_index}")
-            return
 
-        # OPTIMISATION RPI: Réduire la résolution pour garantir la fluidité
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 320)
-        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 240)
+        # Flux video depuis le DAQ
+        if self.camera_index < 0:
+            if self.video_server is None:
+                logger.error("Camera index < 0 mais pas de video_server fourni")
+                return
+            logger.info("Utilisation du flux vidéo réseau (VideoServer)")
+        else:
+            self.cap = cv2.VideoCapture(self.camera_index)
+            if not self.cap.isOpened():
+                logger.error(f"Impossible d'ouvrir la caméra {self.camera_index}")
+                return
+            # OPTIMISATION RPI: Réduire la résolution pour garantir la fluidité
+            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 320)
+            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 240)
         
         self.is_running = True
         self.thread = threading.Thread(target=self._detection_loop, daemon=True)
@@ -75,11 +82,17 @@ class FaceDetector:
     
     def _detection_loop(self):
         while self.is_running:
-            ret, frame = self.cap.read()
-            if not ret:
-                logger.warning("Impossible de lire l'image de la caméra")
-                time.sleep(0.1)
-                continue
+            if self.camera_index < 0:
+                frame = self.video_server.get_latest_frame()
+                if frame is None:
+                    time.sleep(0.05) # Attendre un peu si pas de frame
+                    continue
+            else:
+                ret, frame = self.cap.read()
+                if not ret:
+                    logger.warning("Impossible de lire l'image de la caméra")
+                    time.sleep(0.1)
+                    continue
             
             frame_for_detection = frame.copy()
             gray = cv2.cvtColor(frame_for_detection, cv2.COLOR_BGR2GRAY)
