@@ -6,7 +6,7 @@ import time
 from typing import Optional
 import torch  # Added
 import torch.nn as nn  # Added
-from extract import extract_features  # Added: Ensure this file is in your path
+from tools.extract_audio import extract_features  # Added: Ensure this file is in your path
 
 logger = logging.getLogger(__name__)
 
