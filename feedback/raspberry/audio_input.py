@@ -9,6 +9,23 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 from config_loader import config
+import os
+import sys
+from contextlib import contextmanager
+
+# Context manager pour supprimer les erreurs ALSA/Jack inutiles
+@contextmanager
+def no_alsa_err():
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        old_stderr = os.dup(2)
+        sys.stderr.flush()
+        os.dup2(devnull, 2)
+        os.close(devnull)
+        yield
+    finally:
+        os.dup2(old_stderr, 2)
+        os.close(old_stderr)
 
 try:
     import pyaudio
@@ -229,7 +246,9 @@ class AudioInput:
             logger.info("[Audio] Connexion client fermée")
 
     def _run_local_mic(self):
-        self.pa = pyaudio.PyAudio()
+        # On supprime les logs ALSA bruyants lors de l'init
+        with no_alsa_err():
+            self.pa = pyaudio.PyAudio()
         
         try:
             self.stream = self.pa.open(
