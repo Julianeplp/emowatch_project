@@ -85,7 +85,7 @@ class AudioEmotionRecognizer:
     Reconnaissance d'émotion basée sur l'audio.
     """
     
-    EMOTION_LABELS = ['neutral', 'calm', 'happy', 'sad', 'angry', 'fearful', 'disgust', 'surprised']
+    EMOTION_LABELS = ['neutral', 'happy', 'sad', 'angry', 'fearful', 'disgust', 'surprised']
     
     def __init__(self, model_path: str = MODEL_PATH):
         self.model_path = model_path
