@@ -27,7 +27,7 @@ async def main():
         model_path=config.emotion_recognition.model_path,
         dummy_mode=config.emotion_recognition.dummy_mode,
         video_server=video_server,
-        camera_index=-1 # Utiliser le flux vidéo réseau
+        camera_index=config.face_detection.camera_index # Utiliser le flux vidéo réseau
     )
     
     # 2. Démarrer le serveur web dans un thread séparé
