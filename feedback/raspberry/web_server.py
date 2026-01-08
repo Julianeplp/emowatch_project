@@ -93,6 +93,24 @@ def generate_audio(manager: SmartwatchBLEManager):
     finally:
         audio_input.unsubscribe(q)
 
+def generate_audio_raw(manager: SmartwatchBLEManager):
+    """Générateur pour le flux audio RAW (PCM sans header)."""
+    audio_input = manager.audio_input
+    if not audio_input:
+        return
+
+    q = audio_input.subscribe()
+    try:
+        while True:
+            try:
+                # Récupère un chunk (bytes)
+                chunk = q.get(timeout=1.0)
+                yield chunk
+            except:
+                continue
+    finally:
+        audio_input.unsubscribe(q)
+
 def create_app(manager_instance: SmartwatchBLEManager):
     """Crée l'application Flask et définit les routes."""
     app = Flask(__name__)
@@ -120,6 +138,14 @@ def create_app(manager_instance: SmartwatchBLEManager):
         return Response(
             generate_audio(manager_instance),
             mimetype='audio/wav'
+        )
+
+    @app.route('/audio_raw')
+    def audio_raw():
+        """Route pour le flux audio RAW."""
+        return Response(
+            generate_audio_raw(manager_instance),
+            mimetype='application/octet-stream'
         )
     
     return app

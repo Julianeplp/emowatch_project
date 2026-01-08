@@ -1,19 +1,92 @@
 <!DOCTYPE html>
 <html>
+
 <head>
     <title>Flux Vidéo - Emotion</title>
     <style>
-        body { background-color: #222; display: grid; place-items: center; min-height: 100vh; }
-        img { max-width: 100%; height: auto; border: 1px solid #444; }
+        body {
+            background-color: #222;
+            display: grid;
+            place-items: center;
+            min-height: 100vh;
+        }
+
+        img {
+            max-width: 100%;
+            height: auto;
+            border: 1px solid #444;
+        }
     </style>
 </head>
+
 <body>
     <h1>Flux de Reconnaissance d'Émotions</h1>
     <img src="{{ url_for('video_feed') }}">
     <br>
-    <audio controls autoplay>
-        <source src="{{ url_for('audio_feed') }}" type="audio/wav">
-        Votre navigateur ne supporte pas l'élément audio.
-    </audio>
+    <button id="startAudio">Activer Audio (Faible Latence)</button>
+    <div id="status">Audio inactif</div>
+
+    <script>
+        const startBtn = document.getElementById('startAudio');
+        const statusDiv = document.getElementById('status');
+        let audioContext;
+        let isPlaying = false;
+
+        startBtn.addEventListener('click', async () => {
+            if (isPlaying) return;
+
+            try {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)({
+                    sampleRate: 16000, // Doit correspondre au serveur
+                });
+
+                statusDiv.textContent = "Connexion au flux audio...";
+
+                const response = await fetch('/audio_raw');
+                const reader = response.body.getReader();
+
+                isPlaying = true;
+                startBtn.disabled = true;
+                statusDiv.textContent = "Lecture en cours...";
+
+                let nextStartTime = audioContext.currentTime + 0.1;
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    // value est un Uint8Array contenant des Int16 (Little Endian)
+                    // Conversion en Float32
+                    const int16Data = new Int16Array(value.buffer, value.byteOffset, value.byteLength / 2);
+                    const float32Data = new Float32Array(int16Data.length);
+
+                    for (let i = 0; i < int16Data.length; i++) {
+                        float32Data[i] = int16Data[i] / 32768.0;
+                    }
+
+                    const audioBuffer = audioContext.createBuffer(1, float32Data.length, 16000);
+                    audioBuffer.getChannelData(0).set(float32Data);
+
+                    const source = audioContext.createBufferSource();
+                    source.buffer = audioBuffer;
+                    source.connect(audioContext.destination);
+
+                    // Gestion du timing pour éviter les trous ou l'accumulation
+                    if (nextStartTime < audioContext.currentTime) {
+                        nextStartTime = audioContext.currentTime;
+                    }
+
+                    source.start(nextStartTime);
+                    nextStartTime += audioBuffer.duration;
+                }
+            } catch (e) {
+                console.error("Erreur audio:", e);
+                statusDiv.textContent = "Erreur: " + e.message;
+                isPlaying = false;
+                startBtn.disabled = false;
+            }
+        });
+    </script>
 </body>
+
 </html>

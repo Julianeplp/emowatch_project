@@ -6,14 +6,11 @@ from ble_manager import SmartwatchBLEManager
 from web_server import start_web_server
 from video_server import VideoServer
 
-# --- CONFIGURATION ---
-ENABLE_BLE = False
-DUMMY_MODE = True
-# --- FIN CONFIGURATION ---
-
 # Configuration du logging principal
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+ENABLE_BLE = config.communication.ble.enabled
 
 async def main():
     """Fonction principale asynchrone"""
@@ -25,8 +22,8 @@ async def main():
     # 1. Créer l'instance principale du manager
     manager = SmartwatchBLEManager(
         device_name="EmotionWatch",
-        model_path="best_model.h5", # Adapter le chemin plus tard
-        dummy_mode=DUMMY_MODE,
+        model_path=config.emotion_recognition.model_path,
+        dummy_mode=config.emotion_recognition.dummy_mode,
         video_server=video_server,
         camera_index=-1 # Utiliser le flux vidéo réseau
     )

@@ -116,7 +116,8 @@ class AudioInput:
         """
         Retourne une Queue qui recevra les chunks audio (bytes) en temps réel.
         """
-        q = queue.Queue()
+        # Queue bornée pour éviter l'accumulation de latence
+        q = queue.Queue(maxsize=5) 
         with self.subscribers_lock:
             self.subscribers.append(q)
         return q
@@ -138,7 +139,14 @@ class AudioInput:
                 try:
                     q.put_nowait(pcm_data)
                 except queue.Full:
-                    pass # Drop frame if consumer is too slow
+                    # Si la queue est pleine, on vide tout pour repartir sur du frais (latence minimale)
+                    # Ou on drop juste le plus vieux ?
+                    # Pour du temps réel strict, mieux vaut dropper.
+                    try:
+                        q.get_nowait() # On enlève le plus vieux
+                        q.put_nowait(pcm_data) # On met le nouveau
+                    except:
+                        pass
 
     def _update_buffer(self, new_data: np.ndarray):
         """
