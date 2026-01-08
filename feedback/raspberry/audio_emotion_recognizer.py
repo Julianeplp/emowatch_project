@@ -80,6 +80,7 @@ class EmotionMLP_Best(nn.Module):
         x = self.head(x)
         return x
 
+
 class AudioEmotionRecognizer:
     """
     Reconnaissance d'émotion basée sur l'audio.
@@ -98,20 +99,23 @@ class AudioEmotionRecognizer:
 
         logger.info("AudioEmotionRecognizer initialisé")
         
-        self.last_emotion_index = 0
-        self.last_emotion_label = "neutral"
+        # Initialisation par défaut (Probabilité de 100% sur 'neutral' à l'index 0)
+        self.last_probs = np.zeros(len(self.EMOTION_LABELS), dtype=np.float32)
+        self.last_probs[0] = 1.0
 
-    def predict_emotion(self, audio_block: np.ndarray) -> tuple[int, str]:
+    def predict_emotion(self, audio_block: np.ndarray) -> np.ndarray:
         """
-        Prend un bloc audio (numpy array float32) et retourne (index, label).
+        Prend un bloc audio (numpy array float32) et retourne un tableau 
+        de probabilités pour chaque émotion.
         """
         if audio_block is None or audio_block.size == 0:
-            return 0, "neutral"
+            return self.last_probs
 
         # 1. Normalization & Pre-emphasis
         max_vol = np.max(np.abs(audio_block))
         if max_vol < 0.01: # Silence threshold
-            return self.last_emotion_index, self.last_emotion_label
+            # En cas de silence, on retourne les dernières probas connues ou neutre
+            return self.last_probs
 
         audio_chunk = audio_block / (max_vol + 1e-7)
         audio_chunk = np.append(audio_chunk[0], audio_chunk[1:] - 0.97 * audio_chunk[:-1])
@@ -127,13 +131,12 @@ class AudioEmotionRecognizer:
             x = torch.tensor(features, dtype=torch.float32).unsqueeze(0).to(DEVICE)
             with torch.no_grad():
                 outputs = self.model(x)
+                # On récupère le vecteur de probabilités via softmax
                 probs = torch.softmax(outputs, dim=1).cpu().numpy()[0]
-                idx = np.argmax(probs)
                 
-            self.last_emotion_index = int(idx)
-            self.last_emotion_label = self.EMOTION_LABELS[idx]
+            self.last_probs = probs
             
         except Exception as e:
             logger.error(f"Erreur lors de la prédiction : {e}")
 
-        return self.last_emotion_index, self.last_emotion_label
+        return self.last_probs
