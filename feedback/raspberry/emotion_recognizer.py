@@ -27,7 +27,7 @@ class EmotionRecognizer:
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         
         # Chemin par défaut ou configuration
-        _model_path = model_path if model_path else getattr(config.emotion_recognition, 'model_path', "best_efficientnet_rafdb_ravdess2.pth")
+        _model_path = model_path if model_path else getattr(config.emotion_recognition, 'model_path', "model/best_efficientnet_rafdb_ravdess1.pth")
 
         # Définition des transformations (taille 224x224 requise pour EfficientNet)
         self.transform = transforms.Compose([
