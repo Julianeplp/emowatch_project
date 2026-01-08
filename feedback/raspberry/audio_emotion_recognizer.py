@@ -11,8 +11,8 @@ from extract import extract_features_ultimate  # Added: Ensure this file is in y
 logger = logging.getLogger(__name__)
 
 MODEL_PATH = "audio_model.pth"
-MEAN_PATH = "scaler_mean.npy"
-STD_PATH = "scaler_std.npy"
+MEAN_PATH = "audio_scaler_mean.npy"
+STD_PATH = "audio_scaler_std.npy"
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 class SELayer(nn.Module):
