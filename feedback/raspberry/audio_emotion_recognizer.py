@@ -6,7 +6,7 @@ import time
 from typing import Optional
 import torch  # Added
 import torch.nn as nn  # Added
-from extract import extract_features_ultimate  # Added: Ensure this file is in your path
+from extract import extract_features  # Added: Ensure this file is in your path
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +118,7 @@ class AudioEmotionRecognizer:
 
         # 2. Feature Extraction
         try:
-            features = extract_features_ultimate(audio_chunk, sr=16000)
+            features = extract_features(audio_chunk, sr=16000)
             
             # 3. Standardization (Z-score)
             features = (features - self.mean) / (self.std + 1e-6)
