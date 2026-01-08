@@ -6,6 +6,8 @@ from ble_manager import SmartwatchBLEManager
 from web_server import start_web_server
 from video_server import VideoServer
 
+from config_loader import config
+
 # Configuration du logging principal
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
