@@ -5,17 +5,18 @@ import time
 from typing import Optional
 import numpy as np
 from config_loader import config
+from video_server import VideoServer
 
 logger = logging.getLogger(__name__)
 
 class FaceDetector:
     """Détecteur de visage pour activer/désactiver le mode conversation"""
     
-    def __init__(self, detection_time: float = None, absence_time: float = None, camera_index: int = None, video_server=None):
-        self.detection_time = detection_time if detection_time is not None else config.face_detection.detection_time
-        self.absence_time = absence_time if absence_time is not None else config.face_detection.absence_time
-        self.camera_index = camera_index if camera_index is not None else config.face_detection.camera_index
-        self.video_server = video_server
+    def __init__(self):
+        self.detection_time = config.face_detection.detection_time
+        self.absence_time = config.face_detection.absence_time
+        self.camera_index = config.face_detection.camera_index
+        self.debug_mode = (config.logger.video == "DEBUG")
         
         # Charger le classificateur Haar Cascade
         self.face_cascade = cv2.CascadeClassifier(
@@ -23,6 +24,7 @@ class FaceDetector:
         )
         
         self.cap: Optional[cv2.VideoCapture] = None
+        self.video_server: Optional[VideoServer] = None
         self.is_running = False
         self.thread: Optional[threading.Thread] = None
         
@@ -54,10 +56,9 @@ class FaceDetector:
 
         # Flux video depuis le DAQ
         if self.camera_index < 0:
-            if self.video_server is None:
-                logger.error("Camera index < 0 mais pas de video_server fourni")
-                return
             logger.info("Utilisation du flux vidéo réseau (VideoServer)")
+            self.video_server = VideoServer()
+            self.video_server.start()
         else:
             self.cap = cv2.VideoCapture(self.camera_index)
             if not self.cap.isOpened():
@@ -78,13 +79,19 @@ class FaceDetector:
             self.thread.join(timeout=2.0) # TODO: pourquoi 2s ?
         if self.cap:
             self.cap.release()
+        if self.video_server:
+            self.video_server.stop()
         cv2.destroyAllWindows()
         logger.info("Détection de visage arrêtée")
     
     def _detection_loop(self):
         while self.is_running:
             if self.camera_index < 0:
-                frame = self.video_server.get_latest_frame()
+                if self.video_server:
+                    frame = self.video_server.get_latest_frame()
+                else:
+                    frame = None
+                
                 if frame is None:
                     time.sleep(0.05) # Attendre un peu si pas de frame
                     continue
@@ -104,6 +111,15 @@ class FaceDetector:
             with self.frame_lock:
                 self.output_frame = frame_for_detection
                 self.last_detected_faces = faces
+
+            # --- Debug Display ---
+            if self.debug_mode:
+                debug_frame = frame_for_detection.copy()
+                for (x, y, w, h) in faces:
+                    cv2.rectangle(debug_frame, (x, y), (x+w, y+h), (0, 255, 0), 2)
+                cv2.imshow("Debug Face Detector", debug_frame)
+                cv2.waitKey(1)
+            # ---------------------
 
             current_time = time.time()
             

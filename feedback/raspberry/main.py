@@ -4,7 +4,6 @@ import threading
 
 from ble_manager import SmartwatchBLEManager
 from web_server import start_web_server
-from video_server import VideoServer
 
 from config_loader import config
 
@@ -17,29 +16,21 @@ ENABLE_BLE = config.communication.ble.enabled
 async def main():
     """Fonction principale asynchrone"""
     
-    # 0. Démarrer le serveur vidéo (pour le flux entrant du DAQ)
-    video_server = VideoServer()
-    video_server.start()
-    
     # 1. Créer l'instance principale du manager
-    manager = SmartwatchBLEManager(
-        device_name="EmotionWatch",
-        model_path=config.emotion_recognition.model_path,
-        dummy_mode=config.emotion_recognition.dummy_mode,
-        video_server=video_server,
-        camera_index=config.face_detection.camera_index # Utiliser le flux vidéo réseau
-    )
+    manager = SmartwatchBLEManager()
     
-    # 2. Démarrer le serveur web dans un thread séparé
-    web_thread = threading.Thread(
-        target=start_web_server,
-        args=(manager,),
-        daemon=True
-    )
-    web_thread.start()
+    # 2. Démarrer le serveur web dans un thread séparé si activé
+    if config.web_server.enabled:
+        web_thread = threading.Thread(
+            target=start_web_server,
+            args=(manager,),
+            daemon=True
+        )
+        web_thread.start()
     
-    # 3. Démarrer le thread d'inférence d'émotion (non-bloquant)
-    manager.emotion_recognizer.start_inference_loop()
+    # 3. Démarrer les threads d'inférence d'émotion (non-bloquant)
+    manager.video_emotion_recognizer.start_inference_loop()
+    manager.audio_emotion_recognizer.start_inference_loop()
     
     # 4. Démarrer le thread de détection de visage (non-bloquant)
     manager.face_detector.start()
@@ -68,8 +59,8 @@ async def main():
         
         # Arrêter les threads dans l'ordre inverse
         manager.face_detector.stop()
-        manager.emotion_recognizer.stop_inference_loop()
-        video_server.stop()
+        manager.video_emotion_recognizer.stop_inference_loop()
+        manager.audio_emotion_recognizer.stop_inference_loop()
         
         if ENABLE_BLE and emotion_task:
             logger.info("Arrêt des tâches BLE...")

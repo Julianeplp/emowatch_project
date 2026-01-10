@@ -3,14 +3,13 @@ from bleak import BleakClient, BleakScanner
 from datetime import datetime
 from typing import Optional
 import logging
-import time
 import numpy as np
-import yaml 
 from face_detector import FaceDetector
-from emotion_recognizer import EmotionRecognizer
+from video_emotion_recognizer import VideoEmotionRecognizer
 from audio_input import AudioInput
 from audio_emotion_recognizer import AudioEmotionRecognizer
 from config_loader import config
+from emotion_fusion import EmotionFusion
 
 logger = logging.getLogger(__name__)
 
@@ -21,38 +20,25 @@ EMOTION_CHARACTERISTIC_UUID = config.communication.ble.emotion_characteristic_uu
 TIME_CHARACTERISTIC_UUID = config.communication.ble.time_characteristic_uuid
 DATE_CHARACTERISTIC_UUID = config.communication.ble.date_characteristic_uuid
 
-    
-    
+EMOTION_LABELS = ['neutral', 'happy', 'sad', 'angry', 'surprised', 'fearful', 'disgust']
+
+
 class SmartwatchBLEManager:
-    def __init__(self, device_name: str = None, model_path: str = None, dummy_mode: bool = None, video_server=None, camera_index=None):
-        # Valeurs par défaut depuis la config si non fournies
-        self.device_name = device_name if device_name else config.communication.ble.device_name
-        
-        _model_path = model_path if model_path else config.emotion_recognition.model_path
-        _dummy_mode = dummy_mode if dummy_mode is not None else config.emotion_recognition.dummy_mode
-        _camera_index = camera_index if camera_index is not None else config.face_detection.camera_index
+    def __init__(self):
+        # Valeurs par défaut depuis la config
+        self.device_name = config.communication.ble.device_name
         
         self.client: Optional[BleakClient] = None
         self.device_address: Optional[str] = None
         self.mode = "default"
         
-        self.emotion_recognizer = EmotionRecognizer(model_path=_model_path, dummy_mode=_dummy_mode)
-        self.face_detector = FaceDetector(
-            detection_time=config.face_detection.detection_time, 
-            absence_time=config.face_detection.absence_time, 
-            camera_index=_camera_index, 
-            video_server=video_server
-        )
+        self.video_emotion_recognizer = VideoEmotionRecognizer()
+        self.face_detector = FaceDetector()
 
         # --- Audio ---
-        self.audio_input = AudioInput(
-            mode=config.audio.mode, 
-            port=config.audio.port,
-            sample_rate=config.audio.sample_rate,
-            channels=config.audio.channels,
-            chunk_size=config.audio.chunk_size
-        ) 
+        self.audio_input = AudioInput() 
         self.audio_emotion_recognizer = AudioEmotionRecognizer()
+        self.audio_emotion_recognizer.set_audio_input(self.audio_input)
         
         self.audio_input.start()
         # -------------
@@ -62,6 +48,8 @@ class SmartwatchBLEManager:
             on_end=self._on_face_lost,
             on_face_found=self._on_face_update
         )
+
+        self.emotion_fusion = EmotionFusion()
         
         self.is_running = False
         self.loop: Optional[asyncio.AbstractEventLoop] = None
@@ -84,7 +72,7 @@ class SmartwatchBLEManager:
         try:
             (x, y, w, h) = faces[0]
             face_roi = frame[y:y+h, x:x+w]
-            self.emotion_recognizer.queue_frame_for_analysis(face_roi)
+            self.video_emotion_recognizer.queue_frame_for_analysis(face_roi)
             
         except Exception as e:
             logger.warning(f"Erreur dans _on_face_update: {e}")
@@ -270,22 +258,16 @@ class SmartwatchBLEManager:
         while self.is_running:
             if self.mode == "conversation" and self.client and self.client.is_connected:
                 # 1. Emotion Visuelle
-                visual_emotion_id = self.emotion_recognizer.get_current_emotion_index()
+                visual_emotion_predictions = self.video_emotion_recognizer.get_current_emotion_predictions()
                 
                 # 2. Emotion Audio
-                audio_block = self.audio_input.get_audio_block()
-                audio_emotion_idx, audio_emotion_label = self.audio_emotion_recognizer.predict_emotion(audio_block)
+                audio_emotion_predictions = self.audio_emotion_recognizer.get_current_prediction()
                 
-                if audio_emotion_label != "neutral":
-                     logger.info(f"Emotion Audio détectée: {audio_emotion_label} ({audio_emotion_idx})")
+                # Fusion des émotions
+                fused_emotion = self.emotion_fusion.fuse(audio_emotion_predictions, visual_emotion_predictions)
                 
-                # TODO: Fusionner les deux émotions ?
-                # Pour l'instant on envoie juste la visuelle comme avant, ou on alterne ?
-                # L'utilisateur n'a pas spécifié la fusion. On va logger l'audio pour l'instant.
-                # Si on veut envoyer l'audio, il faudrait savoir comment la montre gère ça.
-                # On garde le comportement existant (visuel) pour l'envoi BLE pour ne pas casser.
-                
-                await self.send_emotion(visual_emotion_id)
+                # Envoi de l'émotion fusionnée
+                await self.send_emotion(fused_emotion['dominant_id'])
             await asyncio.sleep(2)
             
     async def start(self):

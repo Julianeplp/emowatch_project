@@ -4,15 +4,16 @@ import threading
 import queue
 import time
 from typing import Optional
+from audio_input import AudioInput
 import torch  # Added
 import torch.nn as nn  # Added
 from tools.extract_audio import extract_features  # Added: Ensure this file is in your path
+from config_loader import config
 
+logger_level = config.logger.audio
 logger = logging.getLogger(__name__)
+logger.setLevel(logger_level)
 
-MODEL_PATH = "audio_model.pth"
-MEAN_PATH = "audio_scaler_mean.npy"
-STD_PATH = "audio_scaler_std.npy"
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 class SELayer(nn.Module):
@@ -88,13 +89,13 @@ class AudioEmotionRecognizer:
     
     EMOTION_LABELS = ['neutral', 'happy', 'sad', 'angry', 'fearful', 'disgust', 'surprised']
     
-    def __init__(self, model_path: str = MODEL_PATH):
-        self.model_path = model_path
-        self.mean = np.load(MEAN_PATH)
-        self.std = np.load(STD_PATH)
+    def __init__(self):
+        self.model_path = config.audio.model_path
+        self.mean = np.load(config.audio.mean_path)
+        self.std = np.load(config.audio.std_path)
 
         self.model = EmotionMLP_Best(input_dim=106, num_classes=len(self.EMOTION_LABELS)).to(DEVICE)
-        self.model.load_state_dict(torch.load(MODEL_PATH, map_location=DEVICE))
+        self.model.load_state_dict(torch.load(self.model_path, map_location=DEVICE))
         self.model.eval()
 
         logger.info("AudioEmotionRecognizer initialisé")
@@ -102,6 +103,49 @@ class AudioEmotionRecognizer:
         # Initialisation par défaut (Probabilité de 100% sur 'neutral' à l'index 0)
         self.last_probs = np.zeros(len(self.EMOTION_LABELS), dtype=np.float32)
         self.last_probs[0] = 1.0
+        
+        self.audio_input: Optional[AudioInput] = None
+        self.is_inferring = False
+        self.inference_thread: Optional[threading.Thread] = None
+        
+    def set_audio_input(self, audio_input: AudioInput):
+        self.audio_input = audio_input
+
+    def start_inference_loop(self):
+        if self.is_inferring:
+            return
+        
+        if self.audio_input is None:
+            logger.error("Impossible de démarrer l'inférence audio: AudioInput non défini")
+            return
+
+        self.is_inferring = True
+        self.inference_thread = threading.Thread(target=self._inference_loop, daemon=True)
+        self.inference_thread.start()
+        logger.info("Démarrage du thread d'inférence audio.")
+
+    def stop_inference_loop(self):
+        self.is_inferring = False
+        if self.inference_thread:
+            self.inference_thread.join(timeout=2.0)
+        logger.info("Arrêt du thread d'inférence audio.")
+
+    def _inference_loop(self):
+        while self.is_inferring:
+            try:
+                # On récupère le bloc audio (peut être bloquant ou non selon implém)
+                # Ici get_audio_block renvoie le buffer courant
+                audio_block = self.audio_input.get_audio_block()
+                
+                # On lance la prédiction
+                self.predict_emotion(audio_block)
+                
+                # On dort un peu pour ne pas spammer le CPU (ex: 2 prédictions / sec)
+                time.sleep(0.5)
+                
+            except Exception as e:
+                logger.error(f"Erreur dans la boucle d'inférence audio: {e}")
+                time.sleep(1.0)
 
     def predict_emotion(self, audio_block: np.ndarray) -> np.ndarray:
         """
@@ -139,4 +183,16 @@ class AudioEmotionRecognizer:
         except Exception as e:
             logger.error(f"Erreur lors de la prédiction : {e}")
 
+        logger.debug(f"Prédictions de l'émotion: {self.last_probs}")
+        logger.debug(f"Prédiction: {self.get_current_emotion_label()}")
+
         return self.last_probs
+
+    def get_current_prediction(self) -> np.ndarray:
+        return self.last_probs
+
+    def get_current_emotion_index(self) -> int:
+        return self.last_probs.argmax()
+
+    def get_current_emotion_label(self) -> str:
+        return self.EMOTION_LABELS[self.get_current_emotion_index()]

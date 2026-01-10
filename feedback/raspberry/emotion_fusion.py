@@ -1,0 +1,105 @@
+import numpy as np
+import logging
+from config_loader import config
+
+logger = logging.getLogger(__name__)
+
+class EmotionFusion:
+    """
+    Classe responsable de la fusion des probabilités d'émotion provenant
+    de l'audio et de la vidéo.
+    """
+    # Liste des émotions ordonnées
+    UNIFIED_EMOTIONS = ['neutral', 'happy', 'sad', 'angry', 'surprised', 'fearful', 'disgust']
+    
+    # Ordre des labels audio pour le mapping par index
+    AUDIO_LABELS_ORDER = ['neutral', 'happy', 'sad', 'angry', 'fearful', 'disgust', 'surprised']
+    
+    # Ordre des labels vidéo pour le mapping par index
+    VIDEO_LABELS_ORDER = ['surprised', 'fearful', 'disgust', 'happy', 'sad', 'angry', 'neutral']
+
+    def __init__(self):
+        self.audio_weight = config.fusion.audio_weight
+        self.video_weight = config.fusion.video_weight
+        
+        # Normalisation des poids pour s'assurer que la somme fait 1 (si non nul)
+        total_weight = self.audio_weight + self.video_weight
+        if total_weight > 0:
+            self.audio_weight /= total_weight
+            self.video_weight /= total_weight
+        else:
+            logger.warning("Poids audio et vidéo nuls. Utilisation de 0.5/0.5 par défaut.")
+            self.audio_weight = 0.2
+            self.video_weight = 0.8
+            
+        logger.info(f"EmotionFusion initialisé avec Audio={self.audio_weight:.2f}, Video={self.video_weight:.2f}")
+
+    def fuse(self, audio_probs: np.ndarray, video_probs: np.ndarray) -> dict:
+        """
+        Fusionne les vecteurs de probabilités audio et vidéo.
+        
+        Args:
+            audio_probs: Array numpy des probas audio (ordre AUDIO_LABELS_ORDER)
+            video_probs: Array numpy des probas vidéo (ordre VIDEO_LABELS_ORDER)
+            
+        Returns:
+            Dictionnaire contenant:
+            - 'fused_probs': Array des probabilités fusionnées (ordre UNIFIED_EMOTIONS)
+            - 'dominant_id': Index de l'émotion dominante
+            - 'dominant_emotion': Label de l'émotion dominante
+            - 'confidence': Score de l'émotion dominante
+        """
+        
+        # Gestion des cas où une source est manquante ou invalide
+        audio_valid = audio_probs is not None and len(audio_probs) == len(self.AUDIO_LABELS_ORDER)
+        video_valid = video_probs is not None and len(video_probs) == len(self.VIDEO_LABELS_ORDER)
+        
+        if not audio_valid and not video_valid:
+            # Retourne neutre par défaut
+            default_probs = np.zeros(len(self.UNIFIED_EMOTIONS))
+            default_probs[0] = 1.0 # neutral
+            return {
+                'fused_probs': default_probs,
+                'dominant_id': 0,
+                'dominant_emotion': 'neutral',
+                'confidence': 1.0
+            }
+            
+        # Alignement des probabilités vidéo sur l'ordre unifié
+        aligned_video_probs = np.zeros(len(self.UNIFIED_EMOTIONS), dtype=np.float32)
+        
+        if video_valid:
+            for i, label in enumerate(self.VIDEO_LABELS_ORDER):
+                unified_index = self.UNIFIED_EMOTIONS.index(label)
+                aligned_video_probs[unified_index] = video_probs[i]
+
+        # Alignement des probabilités audio sur l'ordre unifié
+        aligned_audio_probs = np.zeros(len(self.UNIFIED_EMOTIONS), dtype=np.float32)
+        
+        if audio_valid:
+            for i, label in enumerate(self.AUDIO_LABELS_ORDER):
+                unified_index = self.UNIFIED_EMOTIONS.index(label)
+                aligned_audio_probs[unified_index] = audio_probs[i]
+        
+        # Calcul de la fusion
+        final_probs = np.zeros(len(self.UNIFIED_EMOTIONS), dtype=np.float32)
+        
+        if audio_valid and video_valid:
+            final_probs = (aligned_audio_probs * self.audio_weight) + (aligned_video_probs * self.video_weight)
+        elif audio_valid:
+            final_probs = aligned_audio_probs
+        elif video_valid:
+            final_probs = aligned_video_probs
+            
+        # Normalisation finale par sécurité (somme = 1)
+        if np.sum(final_probs) > 0:
+            final_probs /= np.sum(final_probs)
+            
+        dominant_idx = np.argmax(final_probs)
+        
+        return {
+            'fused_probs': final_probs,
+            'dominant_id': dominant_idx,
+            'dominant_emotion': self.UNIFIED_EMOTIONS[dominant_idx],
+            'confidence': float(final_probs[dominant_idx])
+        }

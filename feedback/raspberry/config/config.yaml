@@ -1,5 +1,6 @@
-debug:
-  video: false
+logger:
+  video: INFO
+  audio: DEBUG
 
 audio:
   mode: "LOCAL" # "TCP" or "LOCAL"
@@ -7,6 +8,9 @@ audio:
   sample_rate: 16000
   channels: 1
   chunk_size: 1024
+  model_path: "model/audio_model.pth"
+  mean_path: "model/audio_scaler_mean.npy"
+  std_path: "model/audio_scaler_std.npy"
 
 video:
   port: 8888
@@ -19,16 +23,21 @@ face_detection:
   camera_index: 0 # 0 for local cam, -1 for network video stream
 
 emotion_recognition:
-  model_path: "best_model.h5"
-  dummy_mode: true
+  model_path: "model/best_efficientnet_rafdb_ravdess1.pth"
+  dummy_mode: false
+
+fusion:
+  video_weight: 0.8
+  audio_weight: 0.2
 
 web_server:
+  enabled: true
   port: 5000
   host: "0.0.0.0"
 
 communication:
   ble:
-    enabled: true
+    enabled: false
     service_uuid: "caf9c3ee-6356-4726-a47a-62d9cd29c80b"
     mode_characteristic_uuid: "b8ce3d7f-b606-4e1e-b33b-ebe03fbbad1b"
     emotion_characteristic_uuid: "bf950b04-18cc-4522-9aad-45616450c939"

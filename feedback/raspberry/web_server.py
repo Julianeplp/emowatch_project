@@ -2,7 +2,7 @@ from flask import Flask, render_template, Response
 import logging
 import cv2
 import time
-import threading
+import queue
 
 # On importe le *type* du manager, pas l'instance
 from ble_manager import SmartwatchBLEManager
@@ -27,7 +27,7 @@ def generate_video_frames(manager: SmartwatchBLEManager):
             faces = face_detector.last_detected_faces
             
             # On accède à l'EmotionRecognizer *via* le manager
-            emotion_label = manager.emotion_recognizer.get_current_emotion_label()
+            emotion_label = manager.video_emotion_recognizer.get_current_emotion_label()
         
         # --- Dessiner sur l'image ---
         if len(faces) > 0:
@@ -47,8 +47,11 @@ def generate_video_frames(manager: SmartwatchBLEManager):
             continue
         
         # --- Envoyer l'image au format multipart ---
-        yield (b'--frame\r\n'
-               b'Content-Type: image/jpeg\r\n\r\n' + bytearray(encoded_image) + b'\r\n')
+        try:
+            yield (b'--frame\r\n'
+                   b'Content-Type: image/jpeg\r\n\r\n' + bytearray(encoded_image) + b'\r\n')
+        except (BrokenPipeError, ConnectionResetError):
+            break
 
 def generate_audio(manager: SmartwatchBLEManager):
     """Générateur pour le flux audio (WAV streaming)."""
@@ -87,9 +90,10 @@ def generate_audio(manager: SmartwatchBLEManager):
                 # Récupère un chunk (bytes)
                 chunk = q.get(timeout=1.0)
                 yield chunk
-            except:
-                # Timeout ou autre, on continue
+            except queue.Empty:
                 continue
+            except (BrokenPipeError, ConnectionResetError):
+                break
     finally:
         audio_input.unsubscribe(q)
 
@@ -106,8 +110,10 @@ def generate_audio_raw(manager: SmartwatchBLEManager):
                 # Récupère un chunk (bytes)
                 chunk = q.get(timeout=1.0)
                 yield chunk
-            except:
+            except queue.Empty:
                 continue
+            except (BrokenPipeError, ConnectionResetError):
+                break
     finally:
         audio_input.unsubscribe(q)
 
@@ -154,5 +160,4 @@ def start_web_server(manager_instance: SmartwatchBLEManager):
     """Lance le serveur Flask dans un thread séparé."""
     app = create_app(manager_instance)
     logger.info(f"Démarrage du serveur web sur http://{config.web_server.host}:{config.web_server.port}")
-    # Note: host='0.0.0.0' le rend accessible sur votre réseau local
-    app.run(host=config.web_server.host, port=config.web_server.port, debug=False, use_reloader=False)
+    app.run(host=config.web_server.host, port=config.web_server.port, debug=config.web_server.debug, use_reloader=False)

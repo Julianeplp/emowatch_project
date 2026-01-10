@@ -10,24 +10,27 @@ from PIL import Image
 from typing import Optional
 from config_loader import config
 
-logger = logging.getLogger(__name__)
+logger_level = config.logger.video
 
-class EmotionRecognizer:
+logger = logging.getLogger(__name__)
+logger.setLevel(logger_level)
+
+class VideoEmotionRecognizer:
     """
     Charge un modèle PyTorch (EfficientNet) et utilise un thread dédié pour l'inférence
     afin de ne pas bloquer l'application principale.
     """
     
     # Ordre spécifique au modèle PyTorch fourni
-    EMOTION_LABELS = ['surprise', 'fear', 'disgust', 'happy', 'sad', 'anger', 'neutral']
+    EMOTION_LABELS = ['surprised', 'fearful', 'disgust', 'happy', 'sad', 'angry', 'neutral']
     
-    def __init__(self, model_path: str = None, dummy_mode: bool = None):
-        self.dummy_mode = dummy_mode if dummy_mode is not None else config.emotion_recognition.dummy_mode
+    def __init__(self):
+        self.dummy_mode = config.emotion_recognition.dummy_mode
         self.model = None
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         
         # Chemin par défaut ou configuration
-        _model_path = model_path if model_path else getattr(config.emotion_recognition, 'model_path', "model/best_efficientnet_rafdb_ravdess1.pth")
+        _model_path = config.emotion_recognition.model_path
 
         # Définition des transformations (taille 224x224 requise pour EfficientNet)
         self.transform = transforms.Compose([
@@ -53,7 +56,8 @@ class EmotionRecognizer:
             neutral_index = self.EMOTION_LABELS.index("neutral")
         except ValueError: neutral_index = 6
             
-        self.last_known_emotion_index: int = neutral_index
+        self.last_known_emotion_predictions = np.zeros(7, dtype=np.float32)
+        self.last_known_emotion_predictions[neutral_index] = 1
         
         # LifoQueue garantit que nous traitons toujours le visage le plus récent
         self.inference_queue = queue.LifoQueue(maxsize=1) 
@@ -125,11 +129,8 @@ class EmotionRecognizer:
                     if input_tensor is not None:
                         with torch.no_grad(): # Désactive le calcul des gradients pour aller plus vite
                             outputs = self.model(input_tensor)
-                            # On récupère l'index de la plus grande probabilité
-                            prediction = torch.argmax(outputs, dim=1)
-                            emotion_index = int(prediction.item())
-                    else:
-                        emotion_index = self.last_known_emotion_index
+                            self.last_known_emotion_predictions = torch.softmax(outputs, dim=1).cpu().numpy()[0]                         
+
                     # --- Fin de l'inférence ---
                 else:
                     # --- Mode Dummy "Intelligent" ---
@@ -151,19 +152,13 @@ class EmotionRecognizer:
                         duration = random.uniform(2.0, 5.0)
                         self.dummy_next_change_time = current_time + duration
                         
-                    emotion_index = self.dummy_current_emotion_idx
+                    self.last_known_emotion_predictions = np.zeros(7, dtype=np.float32)
+                    self.last_known_emotion_predictions[self.dummy_current_emotion_idx] = 1
                     time.sleep(0.05) 
                     # ------------------
-
-                # Mise à jour de l'état
-                if emotion_index != self.last_known_emotion_index:
-                    if 0 <= emotion_index < len(self.EMOTION_LABELS):
-                        self.last_known_emotion_index = emotion_index
-                        # Optionnel : logger moins souvent ou seulement sur changement majeur
-                        # logger.debug(f"Emotion detectée: {self.EMOTION_LABELS[emotion_index]}")
-                    else:
-                        logger.warning(f"Index d'émotion prédit ({emotion_index}) hors limites.")
                 
+                logger.debug(f"Prédictions de l'émotion: {self.last_known_emotion_predictions}")
+                logger.debug(f"Prédiction : {self.get_current_emotion_label()}")
                 self.inference_queue.task_done() 
 
             except queue.Empty:
@@ -211,10 +206,11 @@ class EmotionRecognizer:
         except queue.Full:
             pass
 
+    def get_current_prediction(self) -> np.ndarray:
+        return self.last_known_emotion_predictions
+
     def get_current_emotion_index(self) -> int:
-        return self.last_known_emotion_index
+        return self.last_known_emotion_predictions.argmax()
 
     def get_current_emotion_label(self) -> str:
-        if 0 <= self.last_known_emotion_index < len(self.EMOTION_LABELS):
-            return self.EMOTION_LABELS[self.last_known_emotion_index]
-        return "unknown"
+        return self.EMOTION_LABELS[self.get_current_emotion_index()]

@@ -39,12 +39,12 @@ class AudioInput:
     Maintient un buffer glissant des 3 dernières secondes.
     """
     
-    def __init__(self, mode: str = None, port: int = None, sample_rate: int = None, channels: int = None, chunk_size: int = None):
-        self.mode = (mode if mode else config.audio.mode).upper()
-        self.port = port if port else config.audio.port
-        self.sample_rate = sample_rate if sample_rate else config.audio.sample_rate
-        self.channels = channels if channels else config.audio.channels
-        self.chunk_size = chunk_size if chunk_size else config.audio.chunk_size
+    def __init__(self):
+        self.mode = config.audio.mode.upper()
+        self.port = config.audio.port
+        self.sample_rate = config.audio.sample_rate
+        self.channels = config.audio.channels
+        self.chunk_size = config.audio.chunk_size
         
         self.is_running = False
         self.thread: Optional[threading.Thread] = None
