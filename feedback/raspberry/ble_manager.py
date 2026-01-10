@@ -252,22 +252,32 @@ class SmartwatchBLEManager:
         except Exception as e:
             logger.error(f"Erreur d'envoi du mode BLE: {e}")
 
+    def get_current_fused_emotion(self) -> dict:
+        """
+        Récupère les prédictions courantes (Audio + Vidéo) et retourne la fusion.
+        """
+        # 1. Emotion Visuelle
+        visual_emotion_predictions = self.video_emotion_recognizer.get_current_prediction()
+        
+        # 2. Emotion Audio
+        audio_emotion_predictions = self.audio_emotion_recognizer.get_current_prediction()
+        
+        # Fusion des émotions
+        return self.emotion_fusion.fuse(audio_emotion_predictions, visual_emotion_predictions)
+
     # TODO: le delay d'envoie doit être configurable
     async def emotion_loop(self):
         """Boucle pour envoyer les émotions (BLE) toutes les 2 secondes"""
         while self.is_running:
             if self.mode == "conversation" and self.client and self.client.is_connected:
-                # 1. Emotion Visuelle
-                visual_emotion_predictions = self.video_emotion_recognizer.get_current_emotion_predictions()
-                
-                # 2. Emotion Audio
-                audio_emotion_predictions = self.audio_emotion_recognizer.get_current_prediction()
-                
-                # Fusion des émotions
-                fused_emotion = self.emotion_fusion.fuse(audio_emotion_predictions, visual_emotion_predictions)
-                
-                # Envoi de l'émotion fusionnée
-                await self.send_emotion(fused_emotion['dominant_id'])
+                try:
+                    fused_emotion = self.get_current_fused_emotion()
+                    
+                    # Envoi de l'émotion fusionnée en int
+                    emotion_id = int(fused_emotion['dominant_id'])
+                    await self.send_emotion(emotion_id)
+                except Exception as e:
+                    logger.error(f"Erreur d'envoi de l'émotion: {e}")
             await asyncio.sleep(2)
             
     async def start(self):

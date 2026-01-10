@@ -88,17 +88,13 @@ class VideoServer:
                 # Décodage
                 nparr = np.frombuffer(image_data, np.uint8)
                 frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+
+                # Retourner l'image de 180 degrés
+                frame = cv2.rotate(frame, cv2.ROTATE_180_CLOCKWISE)
                 
                 if frame is not None:
                     with self.frame_lock:
                         self.latest_frame = frame
-                    
-                    if config.debug.video:
-                        # Affichage debug local (optionnel, peut être commenté si headless)
-                        cv2.imshow('Video Stream Debug', frame)
-                        if cv2.waitKey(1) & 0xFF == ord('q'):
-                            self.stop()
-                            break
                 
         except Exception as e:
             print(f"[Video] Erreur client: {e}")

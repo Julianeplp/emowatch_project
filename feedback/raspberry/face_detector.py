@@ -118,7 +118,8 @@ class FaceDetector:
                 for (x, y, w, h) in faces:
                     cv2.rectangle(debug_frame, (x, y), (x+w, y+h), (0, 255, 0), 2)
                 cv2.imshow("Debug Face Detector", debug_frame)
-                cv2.waitKey(1)
+                if cv2.waitKey(1) & 0xFF == ord('q'):
+                    break
             # ---------------------
 
             current_time = time.time()

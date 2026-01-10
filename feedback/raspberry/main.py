@@ -12,6 +12,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 ENABLE_BLE = config.communication.ble.enabled
+ENABLE_WEB_SERVER = config.web_server.enabled
 
 async def main():
     """Fonction principale asynchrone"""
@@ -20,7 +21,7 @@ async def main():
     manager = SmartwatchBLEManager()
     
     # 2. Démarrer le serveur web dans un thread séparé si activé
-    if config.web_server.enabled:
+    if ENABLE_WEB_SERVER :
         web_thread = threading.Thread(
             target=start_web_server,
             args=(manager,),

@@ -27,7 +27,14 @@ def generate_video_frames(manager: SmartwatchBLEManager):
             faces = face_detector.last_detected_faces
             
             # On accède à l'EmotionRecognizer *via* le manager
-            emotion_label = manager.video_emotion_recognizer.get_current_emotion_label()
+            # emotion_label = manager.video_emotion_recognizer.get_current_emotion_label()
+            
+            # Utilisation de la fusion
+            fused_result = manager.get_current_fused_emotion()
+            emotion_label = fused_result['dominant_emotion']
+            confidence = fused_result['confidence']
+            
+            display_text = f"{emotion_label} ({confidence:.2f})"
         
         # --- Dessiner sur l'image ---
         if len(faces) > 0:
@@ -35,7 +42,7 @@ def generate_video_frames(manager: SmartwatchBLEManager):
                 cv2.rectangle(frame_to_send, (x, y), (x + w, y + h), (0, 255, 0), 2)
                 cv2.putText(
                     frame_to_send, 
-                    emotion_label, 
+                    display_text, 
                     (x, y - 10), 
                     cv2.FONT_HERSHEY_SIMPLEX, 
                     0.9, (0, 255, 0), 2
@@ -160,4 +167,4 @@ def start_web_server(manager_instance: SmartwatchBLEManager):
     """Lance le serveur Flask dans un thread séparé."""
     app = create_app(manager_instance)
     logger.info(f"Démarrage du serveur web sur http://{config.web_server.host}:{config.web_server.port}")
-    app.run(host=config.web_server.host, port=config.web_server.port, debug=config.web_server.debug, use_reloader=False)
+    app.run(host=config.web_server.host, port=config.web_server.port, debug=False, use_reloader=False)
