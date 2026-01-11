@@ -3,7 +3,7 @@ logger:
   audio: DEBUG
 
 audio:
-  mode: "LOCAL" # "TCP" or "LOCAL"
+  mode: "TCP" # "TCP" or "LOCAL"
   port: 8889
   sample_rate: 16000
   channels: 1
@@ -20,15 +20,15 @@ video:
 face_detection:
   detection_time: 3.0
   absence_time: 5.0
-  camera_index: 0 # 0 for local cam, -1 for network video stream
+  camera_index: -1 # 0 for local cam, -1 for network video stream
 
 emotion_recognition:
   model_path: "model/best_efficientnet_rafdb_ravdess1.pth"
   dummy_mode: false
 
 fusion:
-  video_weight: 0
-  audio_weight: 1
+  video_weight: 0.8
+  audio_weight: 0.2
 
 web_server:
   enabled: true
@@ -37,10 +37,11 @@ web_server:
 
 communication:
   ble:
-    enabled: false
+    enabled: true
     service_uuid: "caf9c3ee-6356-4726-a47a-62d9cd29c80b"
     mode_characteristic_uuid: "b8ce3d7f-b606-4e1e-b33b-ebe03fbbad1b"
     emotion_characteristic_uuid: "bf950b04-18cc-4522-9aad-45616450c939"
     time_characteristic_uuid: "ae4804a8-50f7-4669-bf46-fe911a260136"
     date_characteristic_uuid: "be68ea15-d433-4fd2-8f76-9f1296a29a23"
+    confidence_characteristic_uuid: "ce2e833e-0795-487f-8635-432106212937"
     device_name: "EmotionWatch"

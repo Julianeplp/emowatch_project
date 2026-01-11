@@ -19,6 +19,7 @@ MODE_CHARACTERISTIC_UUID = config.communication.ble.mode_characteristic_uuid
 EMOTION_CHARACTERISTIC_UUID = config.communication.ble.emotion_characteristic_uuid
 TIME_CHARACTERISTIC_UUID = config.communication.ble.time_characteristic_uuid
 DATE_CHARACTERISTIC_UUID = config.communication.ble.date_characteristic_uuid
+CONFIDENCE_CHARACTERISTIC_UUID = config.communication.ble.confidence_characteristic_uuid
 
 EMOTION_LABELS = ['neutral', 'happy', 'sad', 'angry', 'surprised', 'fearful', 'disgust']
 
@@ -266,6 +267,19 @@ class SmartwatchBLEManager:
         # Fusion des émotions
         return self.emotion_fusion.fuse(audio_emotion_predictions, visual_emotion_predictions, ignore_audio=is_silent)
 
+    async def send_confidence(self, confidence: float):
+        if not self.client or not self.client.is_connected or self.mode != "conversation": return
+        try:
+            # Conversion 0.0-1.0 -> 0-100 (int)
+            confidence_percent = int(confidence * 100)
+            confidence_percent = max(0, min(100, confidence_percent)) # Clamp 0-100
+            
+            await self.client.write_gatt_char(CONFIDENCE_CHARACTERISTIC_UUID, confidence_percent.to_bytes(1, byteorder='little'))
+            logger.info(f"Confiance envoyée: {confidence_percent}%")
+        except Exception as e: 
+            logger.error(f"Erreur d'envoi de la confiance: {e}")
+            # On ne raise pas forcément ici pour ne pas casser la boucle principale
+            
     # TODO: le delay d'envoie doit être configurable
     async def emotion_loop(self):
         """Boucle pour envoyer les émotions (BLE) toutes les 2 secondes"""
@@ -277,8 +291,13 @@ class SmartwatchBLEManager:
                     # Envoi de l'émotion fusionnée en int
                     emotion_id = int(fused_emotion['dominant_id'])
                     await self.send_emotion(emotion_id)
+                    
+                    # Envoi de la confiance
+                    confidence = float(fused_emotion['confidence'])
+                    await self.send_confidence(confidence)
+                    
                 except Exception as e:
-                    logger.error(f"Erreur d'envoi de l'émotion: {e}")
+                    logger.error(f"Erreur d'envoi de l'émotion/confiance: {e}")
             await asyncio.sleep(2)
             
     async def start(self):
