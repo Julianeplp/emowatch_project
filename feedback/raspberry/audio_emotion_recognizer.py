@@ -155,13 +155,21 @@ class AudioEmotionRecognizer:
         if audio_block is None or audio_block.size == 0:
             return self.last_probs
 
-        # 1. Normalization & Pre-emphasis
+        # 1. Normalization with noise floor
         max_vol = np.max(np.abs(audio_block))
-        if max_vol < 0.01: # Silence threshold
-            # En cas de silence, on retourne les dernières probas connues ou neutre
+        
+        # Consider it silence if below threshold
+        if max_vol < 0.05: 
             return self.last_probs
 
-        audio_chunk = audio_block / (max_vol + 1e-7)
+        # Normalize, but don't amplify noise indefinitely. 
+        # If max_vol is 0.05, we scale by 1/0.1 = 10x, not 20x.
+        # If max_vol is 0.5, we scale by 1/0.5 = 2x.
+        # This "soft clamp" keeps noise quiet.
+        scale_factor = 1.0 / max(max_vol, 0.1) 
+        pass # placeholder for readability
+        
+        audio_chunk = audio_block * scale_factor
         audio_chunk = np.append(audio_chunk[0], audio_chunk[1:] - 0.97 * audio_chunk[:-1])
 
         # 2. Feature Extraction
