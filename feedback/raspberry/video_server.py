@@ -90,7 +90,7 @@ class VideoServer:
                 frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
                 # Retourner l'image de 180 degrés
-                frame = cv2.rotate(frame, cv2.ROTATE_180_CLOCKWISE)
+                frame = cv2.rotate(frame, cv2.ROTATE_180)
                 
                 if frame is not None:
                     with self.frame_lock:
