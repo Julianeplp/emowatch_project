@@ -261,9 +261,10 @@ class SmartwatchBLEManager:
         
         # 2. Emotion Audio
         audio_emotion_predictions = self.audio_emotion_recognizer.get_current_prediction()
+        is_silent = self.audio_emotion_recognizer.get_is_silent()
         
         # Fusion des émotions
-        return self.emotion_fusion.fuse(audio_emotion_predictions, visual_emotion_predictions)
+        return self.emotion_fusion.fuse(audio_emotion_predictions, visual_emotion_predictions, ignore_audio=is_silent)
 
     # TODO: le delay d'envoie doit être configurable
     async def emotion_loop(self):

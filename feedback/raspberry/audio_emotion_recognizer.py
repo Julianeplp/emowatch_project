@@ -17,7 +17,7 @@ logger_level = config.logger.audio
 logger = logging.getLogger(__name__)
 logger.setLevel(logger_level)
 
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+DEVICE = torch.device("cpu")
 WAV2VEC_MODEL_NAME = "audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim"
 USER_MODEL_PATH = "model/best_emotion_model.pth"
 
@@ -70,6 +70,7 @@ class AudioEmotionRecognizer:
         self.audio_input: Optional[AudioInput] = None
         self.is_inferring = False
         self.inference_thread: Optional[threading.Thread] = None
+        self.is_silent = True # Default to silence
         
     def set_audio_input(self, audio_input: AudioInput):
         self.audio_input = audio_input
@@ -116,12 +117,16 @@ class AudioEmotionRecognizer:
         de probabilités pour chaque émotion.
         """
         if audio_block is None or audio_block.size == 0:
+            self.is_silent = True
             return self.last_probs
 
         # 1. Basic Volume Check (Silence Detection)
         max_vol = np.max(np.abs(audio_block))
         if max_vol < 0.02: # Seuil un peu plus bas car Wav2Vec est robuste
+            self.is_silent = True
             return self.last_probs
+        
+        self.is_silent = False
 
         # Pas besoin de normalisation complexe "1/max", Wav2Vec gère bien les variations
         # Cependant, s'assurer qu'on n'a pas de Nan/Inf
@@ -165,6 +170,9 @@ class AudioEmotionRecognizer:
 
     def get_current_prediction(self) -> np.ndarray:
         return self.last_probs
+    
+    def get_is_silent(self) -> bool:
+        return self.is_silent
 
     def get_current_emotion_index(self) -> int:
         return self.last_probs.argmax()

@@ -34,13 +34,14 @@ class EmotionFusion:
             
         logger.info(f"EmotionFusion initialisé avec Audio={self.audio_weight:.2f}, Video={self.video_weight:.2f}")
 
-    def fuse(self, audio_probs: np.ndarray, video_probs: np.ndarray) -> dict:
+    def fuse(self, audio_probs: np.ndarray, video_probs: np.ndarray, ignore_audio: bool = False) -> dict:
         """
         Fusionne les vecteurs de probabilités audio et vidéo.
         
         Args:
             audio_probs: Array numpy des probas audio (ordre AUDIO_LABELS_ORDER)
             video_probs: Array numpy des probas vidéo (ordre VIDEO_LABELS_ORDER)
+            ignore_audio: Si True, force le poids de l'audio à 0.
             
         Returns:
             Dictionnaire contenant:
@@ -84,10 +85,35 @@ class EmotionFusion:
         # Calcul de la fusion
         final_probs = np.zeros(len(self.UNIFIED_EMOTIONS), dtype=np.float32)
         
+        # Determinons les poids effectifs pour cette itération
+        current_audio_weight = self.audio_weight
+        current_video_weight = self.video_weight
+        
+        if ignore_audio:
+            current_audio_weight = 0.0
+            current_video_weight = 1.0
+            
+            # Cas limite: si video n'est pas valide mais qu'on doit ignorer l'audio,
+            # on est embêté. On fallback sur audio quand même? ou on renvoie neutre?
+            # Pour l'instant, si video invalide et ignore_audio=True, on laisse faire la logique standard (audio seul ou neutre)
+            if not video_valid:
+                # Si pas de vidéo, on ne peut pas l'utiliser à 100%. On garde les poids par défaut ou on force audio?
+                # Le user veut "only video when silence". Si pas de video, alors... rien?
+                # On va dire que si pas de video, on retourne neutre si silence.
+                if audio_valid:
+                     # Si silence mais pas de vidéo, alors Neutre est mieux que "Sad" aléatoire.
+                    pass 
+        
         if audio_valid and video_valid:
-            final_probs = (aligned_audio_probs * self.audio_weight) + (aligned_video_probs * self.video_weight)
+             final_probs = (aligned_audio_probs * current_audio_weight) + (aligned_video_probs * current_video_weight)
         elif audio_valid:
-            final_probs = aligned_audio_probs
+            # Si on doit ignorer l'audio (silence) et qu'on n'a QUE de l'audio...
+            if ignore_audio:
+                 # On retourne Neutre
+                 final_probs[0] = 1.0 # Index 0 = neutral dans unified? Vérifions.
+                 # UNIFIED_EMOTIONS = ['neutral', ...] -> Oui
+            else:
+                 final_probs = aligned_audio_probs
         elif video_valid:
             final_probs = aligned_video_probs
             
