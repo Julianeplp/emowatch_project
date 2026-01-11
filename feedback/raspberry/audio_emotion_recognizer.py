@@ -157,21 +157,21 @@ class AudioEmotionRecognizer:
 
         # 1. Normalization with noise floor
         
-        #max_vol = np.max(np.abs(audio_block))
+        max_vol = np.max(np.abs(audio_block))
         
         # Consider it silence if below threshold
-        #if max_vol < 0.05: 
-        #    return self.last_probs
+        if max_vol < 0.05: 
+            return self.last_probs
 
         # Normalize, but don't amplify noise indefinitely. 
         # If max_vol is 0.05, we scale by 1/0.1 = 10x, not 20x.
         # If max_vol is 0.5, we scale by 1/0.5 = 2x.
         # This "soft clamp" keeps noise quiet.
-        #scale_factor = 1.0 / max(max_vol, 0.1) 
+        scale_factor = 1.0 / max(max_vol, 0.1) 
         #pass # placeholder for readability
         
-        #audio_chunk = audio_block * scale_factor
-        #audio_chunk = np.append(audio_chunk[0], audio_chunk[1:] - 0.97 * audio_chunk[:-1])
+        audio_chunk = audio_block * scale_factor
+        audio_chunk = np.append(audio_chunk[0], audio_chunk[1:] - 0.97 * audio_chunk[:-1])
 
         # 2. Feature Extraction
         try:
@@ -179,7 +179,7 @@ class AudioEmotionRecognizer:
             
             # 3. Standardization (Z-score)
             
-            #features = (features - self.mean) / (self.std + 1e-6)
+            features = (features - self.mean) / (self.std + 1e-6)
             
             # 4. Inference
             x = torch.tensor(features, dtype=torch.float32).unsqueeze(0).to(DEVICE)
