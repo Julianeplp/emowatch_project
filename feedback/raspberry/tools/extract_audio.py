@@ -102,8 +102,8 @@ def extract_features(y, sr=16000, n_mfcc=13):
     contrast_matrix = np.stack(contrast_list, axis=1) # Shape (Frames, 7)
 
     # TETS, TEMPORARY
-    contrast_scale = 0.5
-    contrast_matrix *= contrast_scale
+    #contrast_scale = 0.5
+    #contrast_matrix *= contrast_scale
 
     # Concaténation Spectral
     spec_feats = np.concatenate([
