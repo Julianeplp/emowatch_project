@@ -51,7 +51,7 @@ class AudioInput:
         
         # Buffer circulaire pour 3 secondes d'audio
         # Taille du buffer en nombre d'échantillons
-        self.buffer_duration = 1.0 # secondes
+        self.buffer_duration = 3.0 # secondes
         self.buffer_size = int(self.sample_rate * self.buffer_duration)
         self.audio_buffer = np.zeros(self.buffer_size, dtype=np.float32)
         self.buffer_lock = threading.Lock()

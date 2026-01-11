@@ -11,21 +11,45 @@ from unittest.mock import MagicMock
 sys.modules["soundfile"] = MagicMock()
 sys.modules["python_speech_features"] = MagicMock()
 
-# Mock tools.extract_audio.extract_features to return dummy features
-mock_extract = MagicMock()
-# Return random features: shape (106,)
-def dummy_extract_features(y, sr=16000):
-    return np.random.rand(106).astype(np.float32)
+# --- MOCKING MISSING LIBRARIES ---
+from unittest.mock import MagicMock
+sys.modules["soundfile"] = MagicMock()
+sys.modules["pyaudio"] = MagicMock()
 
-mock_extract.extract_features = dummy_extract_features
-sys.modules["tools"] = MagicMock()
-sys.modules["tools.extract_audio"] = mock_extract
+# Mock transformers
+mock_transformers = MagicMock()
+msg = "Transformers Mock"
+mock_processor = MagicMock()
+mock_extractor = MagicMock()
+
+# Mock processor behavior
+# processor(audio, ..., return_tensors="pt") -> {"input_values": tensor}
+def mock_proc_call(*args, **kwargs):
+    # Retrieve torch from sys.modules or global if available, else Mock
+    tor = sys.modules.get("torch", MagicMock())
+    return {"input_values": tor.randn(1, 16000)}
+
+mock_processor.from_pretrained.return_value = mock_processor
+mock_processor.side_effect = mock_proc_call
+
+# Mock extractor behavior
+# extractor(**inputs) -> outputs.last_hidden_state
+mock_outputs = MagicMock()
+def mock_extractor_call(*args, **kwargs):
+    tor = sys.modules.get("torch", MagicMock())
+    # Return (Batch, Time, 1024) - Wav2Vec Large output
+    mock_outputs.last_hidden_state = tor.randn(1, 49, 1024) 
+    return mock_outputs
+
+mock_extractor.from_pretrained.return_value = mock_extractor
+mock_extractor.side_effect = mock_extractor_call
+
+mock_transformers.Wav2Vec2Processor = mock_processor
+mock_transformers.Wav2Vec2Model = mock_extractor
+sys.modules["transformers"] = mock_transformers
 
 try:
     from audio_emotion_recognizer import AudioEmotionRecognizer
-    # Patch the imported function just in case
-    import audio_emotion_recognizer
-    audio_emotion_recognizer.extract_features = dummy_extract_features
 except ImportError as e:
     print(f"Import Error: {e}")
     sys.exit(1)
