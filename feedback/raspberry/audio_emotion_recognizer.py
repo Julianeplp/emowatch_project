@@ -99,7 +99,7 @@ class AudioEmotionRecognizer:
         self.model.eval()
 
         logger.info("AudioEmotionRecognizer initialisé")
-        
+        #
         # Initialisation par défaut (Probabilité de 100% sur 'neutral' à l'index 0)
         self.last_probs = np.zeros(len(self.EMOTION_LABELS), dtype=np.float32)
         self.last_probs[0] = 1.0
