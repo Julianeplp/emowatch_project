@@ -34,7 +34,12 @@ def generate_video_frames(manager: SmartwatchBLEManager):
             emotion_label = fused_result['dominant_emotion']
             confidence = fused_result['confidence']
             
-            display_text = f"{emotion_label} ({confidence:.2f})"
+            # Debug info
+            audio_label = manager.audio_emotion_recognizer.get_current_emotion_label()
+            video_label = manager.video_emotion_recognizer.get_current_emotion_label()
+            
+            display_text = f"FUSED: {emotion_label} ({confidence:.2f})"
+            debug_text = f"A: {audio_label} | V: {video_label}"
         
         # --- Dessiner sur l'image ---
         if len(faces) > 0:
@@ -45,7 +50,14 @@ def generate_video_frames(manager: SmartwatchBLEManager):
                     display_text, 
                     (x, y - 10), 
                     cv2.FONT_HERSHEY_SIMPLEX, 
-                    0.9, (0, 255, 0), 2
+                    0.7, (0, 255, 0), 2
+                )
+                cv2.putText(
+                    frame_to_send, 
+                    debug_text, 
+                    (x, y + h + 20), 
+                    cv2.FONT_HERSHEY_SIMPLEX, 
+                    0.5, (255, 255, 0), 1
                 )
         
         # --- Encoder en JPEG ---
@@ -111,15 +123,18 @@ def generate_audio_raw(manager: SmartwatchBLEManager):
         return
 
     q = audio_input.subscribe()
+    logger.info("[Web] Nouvel abonné audio RAW")
     try:
         while True:
             try:
                 # Récupère un chunk (bytes)
                 chunk = q.get(timeout=1.0)
+                # logger.debug(f"[Web] Envoi chunk audio ({len(chunk)} bytes)")
                 yield chunk
             except queue.Empty:
                 continue
             except (BrokenPipeError, ConnectionResetError):
+                logger.info("[Web] Abonné audio RAW déconnecté")
                 break
     finally:
         audio_input.unsubscribe(q)

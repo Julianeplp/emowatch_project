@@ -3,7 +3,7 @@ logger:
   audio: DEBUG
 
 audio:
-  mode: "TCP" # "TCP" or "LOCAL"
+  mode: "LOCAL" # "TCP" or "LOCAL"
   port: 8889
   sample_rate: 16000
   channels: 1
@@ -20,7 +20,7 @@ video:
 face_detection:
   detection_time: 3.0
   absence_time: 5.0
-  camera_index: -1 # 0 for local cam, -1 for network video stream
+  camera_index: 0 # 0 for local cam, -1 for network video stream
 
 emotion_recognition:
   model_path: "model/best_efficientnet_rafdb_ravdess1.pth"
