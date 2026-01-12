@@ -33,9 +33,18 @@ class AudioEmotionRecognizer:
         
         # 1. Load Wav2Vec2 Processor & Extractor
         try:
-            self.processor = Wav2Vec2Processor.from_pretrained(WAV2VEC_MODEL_NAME)
-            self.extractor = Wav2Vec2Model.from_pretrained(WAV2VEC_MODEL_NAME)
-            
+            LOCAL_WAV2VEC_PATH = "models/wav2vec2_emotion"
+
+            self.processor = Wav2Vec2Processor.from_pretrained(
+                LOCAL_WAV2VEC_PATH, 
+                local_files_only=True
+            )
+
+            self.extractor = Wav2Vec2Model.from_pretrained(
+                LOCAL_WAV2VEC_PATH, 
+                local_files_only=True
+            )
+
             # Optimization for Raspberry Pi (Dynamic Quantization)
             logger.info("Optimisation du modèle Wav2Vec pour CPU (Quantization)...")
             self.extractor = torch.quantization.quantize_dynamic(
@@ -163,8 +172,8 @@ class AudioEmotionRecognizer:
         except Exception as e:
             logger.error(f"Erreur lors de la prédiction Wav2Vec: {e}")
 
-        logger.debug(f"Prédictions: {self.last_probs}")
-        logger.debug(f"Label: {self.get_current_emotion_label()}")
+        #logger.debug(f"Prédictions: {self.last_probs}")
+        #logger.debug(f"Label: {self.get_current_emotion_label()}")
 
         return self.last_probs
 

@@ -3,6 +3,8 @@ import logging
 from config_loader import config
 
 logger = logging.getLogger(__name__)
+logger_level = config.logger.fusion
+logger.setLevel(logger_level)
 
 class EmotionFusion:
     """
@@ -29,9 +31,10 @@ class EmotionFusion:
             self.video_weight /= total_weight
         else:
             logger.warning("Poids audio et vidéo nuls. Utilisation de 0.5/0.5 par défaut.")
-            self.audio_weight = 0.2
-            self.video_weight = 0.8
+            self.audio_weight = 0.5
+            self.video_weight = 0.5
             
+        print(f"DEBUG: EmotionFusion Logger Level: {logger.level} (Effective: {logger.getEffectiveLevel()})")
         logger.info(f"EmotionFusion initialisé avec Audio={self.audio_weight:.2f}, Video={self.video_weight:.2f}")
 
     def fuse(self, audio_probs: np.ndarray, video_probs: np.ndarray, ignore_audio: bool = False) -> dict:
@@ -88,10 +91,14 @@ class EmotionFusion:
         # Determinons les poids effectifs pour cette itération
         current_audio_weight = self.audio_weight
         current_video_weight = self.video_weight
+        neutral_bias = 0.0
         
         if ignore_audio:
             current_audio_weight = 0.0
-            current_video_weight = 1.0
+            # Modif: on ne fait pas confiance à 100% à la vidéo si on est silencieux, 
+            # on ajoute un biais neutre ("si on ne parle pas, on est peut-être neutre")
+            current_video_weight = 0.7 
+            neutral_bias = 0.3
             
             # Cas limite: si video n'est pas valide mais qu'on doit ignorer l'audio,
             # on est embêté. On fallback sur audio quand même? ou on renvoie neutre?
@@ -115,13 +122,25 @@ class EmotionFusion:
             else:
                  final_probs = aligned_audio_probs
         elif video_valid:
-            final_probs = aligned_video_probs
+            if ignore_audio:
+                # Si on ignore l'audio, on applique le poids réduit sur la vidéo pour laisser place au biais neutre
+                final_probs = aligned_video_probs * current_video_weight
+            else:
+                final_probs = aligned_video_probs
+        
+        # Application du biais neutre
+        if neutral_bias > 0:
+            final_probs[0] += neutral_bias
             
         # Normalisation finale par sécurité (somme = 1)
         if np.sum(final_probs) > 0:
             final_probs /= np.sum(final_probs)
             
         dominant_idx = np.argmax(final_probs)
+
+        # print("DEBUG: Fuse method reached end, attempting to log...")
+        logger.debug(f"Tab prob fusion: {final_probs}")
+        logger.debug(f"emotion: {self.UNIFIED_EMOTIONS[dominant_idx]}\n")
         
         return {
             'fused_probs': final_probs,
