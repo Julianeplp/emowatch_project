@@ -12,6 +12,16 @@ logger = logging.getLogger(__name__)
 
 def generate_video_frames(manager: SmartwatchBLEManager):
     """Générateur pour le flux vidéo."""
+    # Variables pour le throttling de l'affichage émotion
+    last_fusion_time = 0
+    fusion_interval = 0.5 # 1.5 secondes entre chaque mise à jour de l'émotion affichée
+    
+    # Valeurs par défaut
+    emotion_label = "neutral"
+    confidence = 0.0
+    audio_label = "N/A"
+    video_label = "N/A"
+        
     while True:
         time.sleep(0.033) # ~30 images/seconde
         
@@ -26,17 +36,19 @@ def generate_video_frames(manager: SmartwatchBLEManager):
             frame_to_send = face_detector.output_frame.copy()
             faces = face_detector.last_detected_faces
             
-            # On accède à l'EmotionRecognizer *via* le manager
-            # emotion_label = manager.video_emotion_recognizer.get_current_emotion_label()
-            
-            # Utilisation de la fusion
-            fused_result = manager.get_current_fused_emotion()
-            emotion_label = fused_result['dominant_emotion']
-            confidence = fused_result['confidence']
-            
-            # Debug info
-            audio_label = manager.audio_emotion_recognizer.get_current_emotion_label()
-            video_label = manager.video_emotion_recognizer.get_current_emotion_label()
+            # --- Mise à jour intelligente des émotions (Throttling) ---
+            current_time = time.time()
+            if current_time - last_fusion_time > fusion_interval:
+                # Utilisation de la fusion
+                fused_result = manager.get_current_fused_emotion()
+                emotion_label = fused_result['dominant_emotion']
+                confidence = fused_result['confidence']
+                
+                # Debug info
+                audio_label = manager.audio_emotion_recognizer.get_current_emotion_label()
+                video_label = manager.video_emotion_recognizer.get_current_emotion_label()
+                
+                last_fusion_time = current_time
             
             display_text = f"FUSED: {emotion_label} ({confidence:.2f})"
             debug_text = f"A: {audio_label} | V: {video_label}"

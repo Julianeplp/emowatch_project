@@ -22,3 +22,6 @@ archive/*
 # Environnements et config locales
 .python-version
 venv/
+
+# raspberry
+feedback/raspberry/models

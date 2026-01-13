@@ -93,6 +93,9 @@ class AudioInput:
             self.is_running = False
 
     def stop(self):
+        if not self.is_running:
+            return  # Déjà arrêté, ne rien faire
+            
         self.is_running = False
         
         if self.server_socket:
@@ -101,6 +104,7 @@ class AudioInput:
             except:
                 pass
         
+        # 1. D'abord fermer le stream pour débloquer le thread (read va échouer)
         if self.stream:
             try:
                 self.stream.stop_stream()
@@ -108,15 +112,17 @@ class AudioInput:
             except:
                 pass
                 
+        # 2. Attendre que le thread finisse PROPREMENT
+        if self.thread:
+            self.thread.join(timeout=2.0)
+            
+        # 3. Seulement ensuite, terminer PyAudio
         if self.pa:
             try:
                 self.pa.terminate()
             except:
                 pass
 
-        if self.thread:
-            self.thread.join(timeout=2.0)
-            
         logger.info("[Audio] Arrêté")
 
     def get_audio_block(self) -> np.ndarray:

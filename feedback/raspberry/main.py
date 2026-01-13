@@ -55,6 +55,10 @@ async def main():
     except KeyboardInterrupt:
         logger.info("Arrêt demandé par l'utilisateur...")
     
+    except BaseException as e:
+        logger.critical(f"ERREUR CRITIQUE NON GÉRÉE: {e}", exc_info=True)
+
+    
     finally:
         logger.info("Arrêt des services...")
         
@@ -62,6 +66,9 @@ async def main():
         manager.face_detector.stop()
         manager.video_emotion_recognizer.stop_inference_loop()
         manager.audio_emotion_recognizer.stop_inference_loop()
+        
+        # Arrêter l'audio input APRÈS les inférences
+        manager.audio_input.stop()
         
         if ENABLE_BLE and emotion_task:
             logger.info("Arrêt des tâches BLE...")

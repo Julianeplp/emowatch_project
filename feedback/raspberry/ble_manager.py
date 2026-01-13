@@ -3,6 +3,7 @@ from bleak import BleakClient, BleakScanner
 from datetime import datetime
 from typing import Optional
 import logging
+import time
 import numpy as np
 from face_detector import FaceDetector
 from video_emotion_recognizer import VideoEmotionRecognizer
@@ -32,6 +33,10 @@ class SmartwatchBLEManager:
         self.client: Optional[BleakClient] = None
         self.device_address: Optional[str] = None
         self.mode = "default"
+
+        self._connecting = False
+        self._last_disconnect_time = 0
+        self._reconnect_cooldown = 5 # seconds
         
         self.video_emotion_recognizer = VideoEmotionRecognizer()
         self.face_detector = FaceDetector()
@@ -79,79 +84,82 @@ class SmartwatchBLEManager:
             logger.warning(f"Erreur dans _on_face_update: {e}")
     
     def _on_disconnect(self, client):
-        logger.info(f"Déconnecté de {self.device_name} (Callback)")
-        self.client = None
+        logger.warning(f"Déconnecté de {self.device_name}")
+        self._last_disconnect_time = time.time()
+        # On ne met PAS self.client à None ici immédiatement pour éviter des race conditions,
+        # mais on s'assurera de le recréer à la prochaine connexion.
 
     async def scan_and_connect(self) -> bool:
-        # 1. Tentative de connexion rapide si on a déjà l'adresse
-        if self.device_address:
-            logger.info(f"Tentative de reconnexion rapide à {self.device_address}...")
-            try:
-                self.client = BleakClient(
-                    self.device_address, 
-                    timeout=15.0, 
-                    disconnected_callback=self._on_disconnect
-                )
-                await self.client.connect()
-                if self.client.is_connected:
-                    logger.info("Reconnexion rapide réussie!")
-                    await self._initialize_connection()
-                    return True
-            except Exception as e:
-                logger.warning(f"Echec reconnexion rapide: {e}")
-                self.client = None
-                # On continue vers le scan complet si ça rate
+        if self._connecting:
+            return False
 
-        logger.info(f"Scan complet pour {self.device_name}...")
-        
-        # 2. Cycle de Scan + Connexion classique
-        max_retries = 3
-        for attempt in range(max_retries):
-            try:
+        # Cooldown après déconnexion (indispensable sur Pi)
+        if time.time() - self._last_disconnect_time < self._reconnect_cooldown:
+            return False
+
+        self._connecting = True
+
+        try:
+            # Scanner uniquement si on n'a pas d'adresse
+            if not self.device_address:
+                logger.info("Scan BLE...")
                 device = await BleakScanner.find_device_by_filter(
                     lambda d, ad: d.name and self.device_name in d.name,
-                    timeout=5.0 # Scan plus court (5s)
+                    timeout=6.0
                 )
-                
                 if not device:
-                    logger.warning(f"Smartwatch non trouvée (Essai {attempt+1})")
-                    if attempt < max_retries - 1:
-                        await asyncio.sleep(1)
-                        continue
+                    logger.warning("Montre non trouvée")
                     return False
 
-                self.device_address = device.address # Mise à jour du cache
-                logger.info(f"Smartwatch trouvée: {device.name} ({device.address})")
+                self.device_address = device.address
+                logger.info(f"Montre trouvée: {device.name} ({device.address})")
 
-                self.client = BleakClient(
-                    device, 
-                    timeout=20.0, 
-                    disconnected_callback=self._on_disconnect
-                )
-                
-                logger.info(f"Connexion... (Essai {attempt+1}/{max_retries})")
-                await self.client.connect()
-                
-                if self.client.is_connected:
-                    logger.info("Connecté!")
-                    await self._initialize_connection()
-                    return True
-                else:
-                    logger.error("Connecté mais is_connected=False")
-                    
-            except Exception as e:
-                logger.error(f"Erreur connexion (Essai {attempt+1}): {e}")
+            # Toujours recréer le client pour éviter les états zombies
+            if self.client:
+                try:
+                    await self.client.disconnect()
+                except:
+                    pass
+                self.client = None
+
+            self.client = BleakClient(
+                self.device_address,
+                timeout=20.0,
+                disconnected_callback=self._on_disconnect
+            )
+
+            # Connexion
+            logger.info("Connexion BLE...")
+            await self.client.connect()
+            await asyncio.sleep(3.0)  # stabilisation GATT
+
+            if not self.client.is_connected:
+                logger.error("Connexion BLE instable")
+                await self.client.disconnect()
+                return False
+
+            # Test GATT obligatoire (compatible anciennes versions Bleak)
+            # Note: services est une propriété, pas besoin d'await
+            if not self.client.services:
+                logger.error("Aucun service GATT détecté")
+                await self.client.disconnect()
+                return False
+
+            logger.info("Connexion BLE + GATT OK")
+            await self._initialize_connection()
+            return True
+
+        except Exception as e:
+            logger.error(f"Erreur BLE: {e}")
+            try:
                 if self.client:
-                    try: await self.client.disconnect() 
-                    except: pass
-                    self.client = None
-                
-                if attempt == max_retries - 1:
-                    return False
-                
-                await asyncio.sleep(2)
+                    await self.client.disconnect()
+            except:
+                pass
+            return False
 
-        return False
+        finally:
+            self._connecting = False
 
     async def _initialize_connection(self):
         """Séquence d'initialisation après connexion réussie."""
@@ -309,14 +317,10 @@ class SmartwatchBLEManager:
             # On vérifie si self.client existe ET s'il est connecté
             if self.client is None or not self.client.is_connected:
                 logger.info("Tentative de connexion BLE...")
-                connected = await self.scan_and_connect()
-                if not connected:
-                    logger.warning("Connexion échouée. Nouvelle tentative dans 5 secondes...")
-                    await asyncio.sleep(5)
-                    continue
-            
-            # Si on est connecté, on dort juste un peu pour ne pas surcharger la boucle
-            await asyncio.sleep(1)
+                await self.scan_and_connect()
+                await asyncio.sleep(2)
+            else:
+                await asyncio.sleep(1)
 
     async def start_without_BLE(self):
         """Démarre une boucle asyncio 'vide' pour les callbacks si BLE est désactivé."""
@@ -330,9 +334,8 @@ class SmartwatchBLEManager:
             
     async def stop(self):
         """Arrête le gestionnaire BLE."""
-        # <--- MODIFIÉ: On enlève face_detector.stop()
         self.is_running = False
-        self.audio_input.stop() # Arrêt audio
+        # Note: audio_input.stop() est maintenant géré dans main.py après l'arrêt des threads d'inférence
         if self.client and self.client.is_connected:
             await self.client.disconnect()
             logger.info("Déconnecté")
