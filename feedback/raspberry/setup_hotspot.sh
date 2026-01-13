@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # 1. Create the hotspot
-nmcli device wifi hotspot ifname wlo1 ssid PI_WIFI password "motdepasse123"
+nmcli device wifi hotspot ifname wlan0 ssid PI_WIFI password "motdepasse123"
 
 # 2. Configure IP and disable IPv6 (improves stability)
 nmcli connection modify Hotspot \

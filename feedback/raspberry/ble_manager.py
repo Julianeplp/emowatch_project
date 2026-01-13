@@ -27,16 +27,15 @@ EMOTION_LABELS = ['neutral', 'happy', 'sad', 'angry', 'surprised', 'fearful', 'd
 
 class SmartwatchBLEManager:
     def __init__(self):
-        # Valeurs par défaut depuis la config
+         # Valeurs par défaut depuis la config
         self.device_name = config.communication.ble.device_name
+        self.device_address = config.communication.ble.device_address or "80:F1:B2:6D:DC:26"
         
         self.client: Optional[BleakClient] = None
-        self.device_address: Optional[str] = None
         self.mode = "default"
 
-        self._connecting = False
-        self._last_disconnect_time = 0
-        self._reconnect_cooldown = 5 # seconds
+        self._last_connection_attempt = 0
+        self._reconnect_delay = 5  # secondes entre chaque tentative
         
         self.video_emotion_recognizer = VideoEmotionRecognizer()
         self.face_detector = FaceDetector()
@@ -88,57 +87,75 @@ class SmartwatchBLEManager:
         self._last_disconnect_time = time.time()
         self.client = None  # ← OBLIGATOIRE
 
-async def scan_and_connect(self) -> bool:
-    if self._connecting:
-        return False
+    async def scan_and_connect(self) -> bool:
+        """
+        Version simplifiée de la connexion BLE.
+        Retourne True si connecté, False sinon.
+        """
+        # Éviter les tentatives trop rapprochées
+        now = time.time()
+        if now - self._last_connection_attempt < self._reconnect_delay:
+            return False
+        
+        self._last_connection_attempt = now
 
-    if time.time() - self._last_disconnect_time < self._reconnect_cooldown:
-        return False
-
-    self._connecting = True
-
-    try:
-        # Scan uniquement si nécessaire
+        # Vérifier que l'adresse est définie
         if not self.device_address:
-            logger.info("Scan BLE...")
-            device = await BleakScanner.find_device_by_filter(
-                lambda d, ad: d.name and self.device_name in d.name,
-                timeout=8.0
-            )
-            if not device:
-                return False
+            logger.error("Adresse MAC BLE non définie dans la config")
+            return False
 
-            self.device_address = device.address
-            logger.info(f"Montre trouvée: {device.address}")
+        try:
+            # Nettoyer l'ancienne connexion si elle existe
+            if self.client is not None:
+                try:
+                    if self.client.is_connected:
+                        await self.client.disconnect()
+                except:
+                    pass
+                self.client = None
 
-        # Création UNIQUE du client
-        if self.client is None:
+            # Créer un nouveau client
+            logger.info(f"Connexion BLE vers {self.device_address}...")
             self.client = BleakClient(
                 self.device_address,
-                timeout=25.0,
+                timeout=15.0,
                 disconnected_callback=self._on_disconnect
             )
 
-        logger.info("Connexion BLE...")
-        await self.client.connect()
-        await asyncio.sleep(3.0)
+            # Tenter la connexion
+            await self.client.connect()
+            
+            # Attendre que les services GATT soient prêts (critique sur Raspberry Pi)
+            await asyncio.sleep(2.0)
 
-        if not self.client.is_connected:
+            # Vérifier que la connexion est stable
+            if not self.client.is_connected:
+                logger.warning("Connexion BLE échouée (timeout ou refus)")
+                self.client = None
+                return False
+
+            # Vérifier que les services sont disponibles
+            if not self.client.services:
+                logger.warning("Services GATT non disponibles")
+                await self.client.disconnect()
+                self.client = None
+                return False
+
+            logger.info(f"✓ Connecté à {self.device_name}")
+            
+            # Initialiser les caractéristiques
+            await self._initialize_connection()
+            return True
+
+        except asyncio.TimeoutError:
+            logger.error("Timeout lors de la connexion BLE")
+            self.client = None
+            return False
+        except Exception as e:
+            logger.error(f"Erreur de connexion BLE: {e}")
+            self.client = None
             return False
 
-        # 🔥 OBLIGATOIRE sur Raspberry Pi
-        await self.client.get_services()
-
-        logger.info("Connexion BLE + GATT OK")
-        await self._initialize_connection()
-        return True
-
-    except Exception as e:
-        logger.error(f"Erreur BLE: {e}")
-        return False
-
-    finally:
-        self._connecting = False
 
 
     async def _initialize_connection(self):
@@ -294,12 +311,16 @@ async def scan_and_connect(self) -> bool:
         self.loop = asyncio.get_event_loop()
         
         while self.is_running:
-            # On vérifie si self.client existe ET s'il est connecté
+            # Vérifier l'état de la connexion
             if self.client is None or not self.client.is_connected:
-                logger.info("Tentative de connexion BLE...")
-                await self.scan_and_connect()
-                await asyncio.sleep(3)
+                success = await self.scan_and_connect()
+                if success:
+                    logger.info("Connexion BLE établie")
+                else:
+                    # Attendre avant la prochaine tentative
+                    await asyncio.sleep(self._reconnect_delay)
             else:
+                # Connexion active, attendre un peu
                 await asyncio.sleep(1)
 
     async def start_without_BLE(self):
@@ -313,9 +334,17 @@ async def scan_and_connect(self) -> bool:
             await asyncio.sleep(1) # Garde la boucle asyncio en vie
             
     async def stop(self):
-        """Arrête le gestionnaire BLE."""
+        """Arrête proprement le gestionnaire BLE."""
+        logger.info("Arrêt du gestionnaire BLE...")
         self.is_running = False
-        # Note: audio_input.stop() est maintenant géré dans main.py après l'arrêt des threads d'inférence
-        if self.client and self.client.is_connected:
-            await self.client.disconnect()
-            logger.info("Déconnecté")
+        
+        # Déconnecter proprement
+        if self.client is not None:
+            try:
+                if self.client.is_connected:
+                    await self.client.disconnect()
+                    logger.info("Déconnexion BLE réussie")
+            except Exception as e:
+                logger.error(f"Erreur lors de la déconnexion: {e}")
+            finally:
+                self.client = None

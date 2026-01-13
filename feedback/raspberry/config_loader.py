@@ -5,23 +5,20 @@ import logging
 logger = logging.getLogger(__name__)
 
 class ConfigDict(dict):
-    """
-    Dictionnaire qui permet l'accès aux clés comme des attributs.
-    Ex: config.debug.video au lieu de config['debug']['video']
-    """
     def __init__(self, data=None):
-        if data is None:
-            data = {}
+        data = data or {}
         for key, value in data.items():
             if isinstance(value, dict):
                 self[key] = ConfigDict(value)
+            elif value is None:
+                self[key] = ConfigDict({})
             else:
                 self[key] = value
 
     def __getattr__(self, name):
-        if name in self:
-            return self[name]
-        raise AttributeError(f"'ConfigDict' object has no attribute '{name}'")
+        if name not in self:
+            self[name] = ConfigDict({})
+        return self[name]
 
     def __setattr__(self, name, value):
         self[name] = value

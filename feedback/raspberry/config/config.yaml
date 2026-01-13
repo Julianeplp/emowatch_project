@@ -38,6 +38,8 @@ web_server:
 
 communication:
   ble:
+    device_name: "EmotionWatch"
+    device_address: "80:F1:B2:6D:DC:26"
     enabled: true
     service_uuid: "caf9c3ee-6356-4726-a47a-62d9cd29c80b"
     mode_characteristic_uuid: "b8ce3d7f-b606-4e1e-b33b-ebe03fbbad1b"
@@ -45,4 +47,3 @@ communication:
     time_characteristic_uuid: "ae4804a8-50f7-4669-bf46-fe911a260136"
     date_characteristic_uuid: "be68ea15-d433-4fd2-8f76-9f1296a29a23"
     confidence_characteristic_uuid: "ce2e833e-0795-487f-8635-432106212937"
-    device_name: "EmotionWatch"
