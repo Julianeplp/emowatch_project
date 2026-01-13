@@ -86,107 +86,60 @@ class SmartwatchBLEManager:
     def _on_disconnect(self, client):
         logger.warning(f"Déconnecté de {self.device_name}")
         self._last_disconnect_time = time.time()
-        # On ne met PAS self.client à None ici immédiatement pour éviter des race conditions,
-        # mais on s'assurera de le recréer à la prochaine connexion.
+        self.client = None  # ← OBLIGATOIRE
 
-    async def scan_and_connect(self) -> bool:
-        if self._connecting:
-            logger.debug("Connexion déjà en cours, skip")
-            return False
+async def scan_and_connect(self) -> bool:
+    if self._connecting:
+        return False
 
-        # Cooldown après déconnexion (indispensable sur Pi)
-        cooldown_remaining = self._reconnect_cooldown - (time.time() - self._last_disconnect_time)
-        if cooldown_remaining > 0:
-            logger.debug(f"Cooldown actif ({cooldown_remaining:.1f}s restantes)")
-            return False
+    if time.time() - self._last_disconnect_time < self._reconnect_cooldown:
+        return False
 
-        self._connecting = True
+    self._connecting = True
 
-        try:
-            # Scanner uniquement si on n'a pas d'adresse
-            if not self.device_address:
-                logger.info(f"[1/5] Scan BLE pour '{self.device_name}'...")
-                device = await BleakScanner.find_device_by_filter(
-                    lambda d, ad: d.name and self.device_name in d.name,
-                    timeout=8.0  # Timeout plus long pour Pi
-                )
-                if not device:
-                    logger.warning("❌ Montre non trouvée lors du scan")
-                    return False
+    try:
+        # Scan uniquement si nécessaire
+        if not self.device_address:
+            logger.info("Scan BLE...")
+            device = await BleakScanner.find_device_by_filter(
+                lambda d, ad: d.name and self.device_name in d.name,
+                timeout=8.0
+            )
+            if not device:
+                return False
 
-                self.device_address = device.address
-                logger.info(f"✓ Montre trouvée: {device.name} ({device.address})")
-            else:
-                logger.info(f"[1/5] Utilisation adresse en cache: {self.device_address}")
+            self.device_address = device.address
+            logger.info(f"Montre trouvée: {device.address}")
 
-            # Toujours recréer le client pour éviter les états zombies
-            logger.info("[2/5] Nettoyage client BLE précédent...")
-            if self.client:
-                try:
-                    await self.client.disconnect()
-                    logger.debug("  Ancien client déconnecté")
-                except Exception as e:
-                    logger.debug(f"  Erreur déconnexion ancien client (ignorée): {e}")
-                self.client = None
-
-            logger.info(f"[3/5] Création nouveau BleakClient (timeout=30s)...")
+        # Création UNIQUE du client
+        if self.client is None:
             self.client = BleakClient(
                 self.device_address,
-                timeout=30.0,  # Timeout très long pour Raspberry Pi
+                timeout=25.0,
                 disconnected_callback=self._on_disconnect
             )
 
-            # Connexion
-            logger.info("[4/5] Tentative connexion BLE...")
-            try:
-                await self.client.connect()
-                logger.info("  ✓ connect() terminé sans erreur")
-            except Exception as conn_err:
-                logger.error(f"  ❌ ÉCHEC connect(): {type(conn_err).__name__}: {conn_err}")
-                raise
-            
-            # Vérification immédiate
-            if not self.client.is_connected:
-                logger.error("  ❌ client.is_connected = False après connect()")
-                await self.client.disconnect()
-                return False
-            
-            logger.info("  ✓ client.is_connected = True")
-            
-            # Délai pour découverte GATT (critique sur Raspberry Pi)
-            logger.info("[5/5] Attente découverte GATT (6s)...")
-            await asyncio.sleep(6.0)
+        logger.info("Connexion BLE...")
+        await self.client.connect()
+        await asyncio.sleep(3.0)
 
-            # Re-vérification après le sleep
-            if not self.client.is_connected:
-                logger.error("  ❌ Déconnexion pendant l'attente GATT")
-                await self.client.disconnect()
-                return False
-
-            # Vérif services (non bloquant)
-            if not self.client.services:
-                logger.warning("  ⚠ Services GATT pas encore découverts (peut arriver sur Pi)")
-            else:
-                logger.info(f"  ✓ Services GATT OK ({len(self.client.services)} services)")
-
-            logger.info("═══ CONNEXION BLE RÉUSSIE ═══")
-            await self._initialize_connection()
-            return True
-
-        except Exception as e:
-            logger.error(f"❌ EXCEPTION durant scan_and_connect: {type(e).__name__}: {e}")
-            import traceback
-            logger.debug(traceback.format_exc())
-            try:
-                if self.client:
-                    await self.client.disconnect()
-            except:
-                pass
+        if not self.client.is_connected:
             return False
 
-        finally:
-            self._connecting = False
-            logger.debug("_connecting = False")
+        # 🔥 OBLIGATOIRE sur Raspberry Pi
+        await self.client.get_services()
+
+        logger.info("Connexion BLE + GATT OK")
+        await self._initialize_connection()
+        return True
+
+    except Exception as e:
+        logger.error(f"Erreur BLE: {e}")
+        return False
+
+    finally:
+        self._connecting = False
+
 
     async def _initialize_connection(self):
         """Séquence d'initialisation après connexion réussie."""
@@ -345,7 +298,7 @@ class SmartwatchBLEManager:
             if self.client is None or not self.client.is_connected:
                 logger.info("Tentative de connexion BLE...")
                 await self.scan_and_connect()
-                await asyncio.sleep(2)
+                await asyncio.sleep(3)
             else:
                 await asyncio.sleep(1)
 
