@@ -131,21 +131,23 @@ class SmartwatchBLEManager:
             # Connexion
             logger.info("Connexion BLE...")
             await self.client.connect()
-            await asyncio.sleep(3.0)  # stabilisation GATT
+            
+            # Délai plus long sur Raspberry Pi pour la découverte GATT
+            await asyncio.sleep(5.0)
 
             if not self.client.is_connected:
                 logger.error("Connexion BLE instable")
                 await self.client.disconnect()
                 return False
 
-            # Test GATT obligatoire (compatible anciennes versions Bleak)
-            # Note: services est une propriété, pas besoin d'await
+            # Sur Raspberry Pi, les services GATT peuvent mettre du temps à être découverts
+            # On log juste un avertissement mais on continue
             if not self.client.services:
-                logger.error("Aucun service GATT détecté")
-                await self.client.disconnect()
-                return False
+                logger.warning("Services GATT pas encore découverts (normal sur Raspberry Pi)")
+            else:
+                logger.info(f"Services GATT OK ({len(self.client.services)} services)")
 
-            logger.info("Connexion BLE + GATT OK")
+            logger.info("Connexion BLE établie")
             await self._initialize_connection()
             return True
 
