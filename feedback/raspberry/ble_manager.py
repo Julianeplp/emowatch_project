@@ -83,9 +83,10 @@ class SmartwatchBLEManager:
             logger.warning(f"Erreur dans _on_face_update: {e}")
     
     def _on_disconnect(self, client):
-        logger.warning(f"Déconnecté de {self.device_name}")
-        self._last_disconnect_time = time.time()
-        self.client = None  # ← OBLIGATOIRE
+        """Callback appelé automatiquement lors d'une déconnexion."""
+        if self.client is not None:
+            logger.warning(f"Déconnecté de {self.device_name}")
+            self.client = None
 
     async def scan_and_connect(self) -> bool:
         """
@@ -104,56 +105,98 @@ class SmartwatchBLEManager:
             logger.error("Adresse MAC BLE non définie dans la config")
             return False
 
+        # Variable locale pour éviter les race conditions
+        client = None
+
         try:
             # Nettoyer l'ancienne connexion si elle existe
             if self.client is not None:
+                old_client = self.client
+                self.client = None  # Libérer immédiatement la référence
                 try:
-                    if self.client.is_connected:
-                        await self.client.disconnect()
-                except:
-                    pass
-                self.client = None
+                    if old_client.is_connected:
+                        await old_client.disconnect()
+                    await asyncio.sleep(0.5)
+                except Exception as e:
+                    logger.debug(f"Nettoyage connexion précédente: {e}")
 
             # Créer un nouveau client
-            logger.info(f"Connexion BLE vers {self.device_address}...")
-            self.client = BleakClient(
+            logger.info(f"Tentative de connexion BLE vers {self.device_address}...")
+            client = BleakClient(
                 self.device_address,
-                timeout=15.0,
+                timeout=20.0,
                 disconnected_callback=self._on_disconnect
             )
 
             # Tenter la connexion
-            await self.client.connect()
+            await client.connect()
+            
+            # Vérification immédiate
+            if not client.is_connected:
+                logger.warning("Connexion BLE refusée immédiatement")
+                return False
             
             # Attendre que les services GATT soient prêts (critique sur Raspberry Pi)
-            await asyncio.sleep(2.0)
+            logger.debug("Attente de la stabilisation GATT...")
+            await asyncio.sleep(3.0)
 
-            # Vérifier que la connexion est stable
-            if not self.client.is_connected:
-                logger.warning("Connexion BLE échouée (timeout ou refus)")
-                self.client = None
+            # Re-vérifier après le délai
+            if not client.is_connected:
+                logger.warning("Connexion BLE perdue pendant l'initialisation GATT")
                 return False
 
             # Vérifier que les services sont disponibles
-            if not self.client.services:
-                logger.warning("Services GATT non disponibles")
-                await self.client.disconnect()
-                self.client = None
+            try:
+                services = client.services
+                if not services:
+                    logger.warning("Aucun service GATT disponible")
+                    await client.disconnect()
+                    return False
+                
+                # Compter les services
+                service_list = list(services)
+                logger.info(f"✓ Services GATT disponibles: {len(service_list)} service(s)")
+                
+                # Vérifier si notre service existe
+                service_found = False
+                for service in service_list:
+                    logger.debug(f"  - Service: {service.uuid}")
+                    if service.uuid.lower() == SERVICE_UUID.lower():
+                        service_found = True
+                        logger.info(f"✓ Service cible trouvé: {SERVICE_UUID}")
+                
+                if not service_found:
+                    logger.warning(f"Service {SERVICE_UUID} non trouvé sur l'appareil")
+                
+            except Exception as e:
+                logger.error(f"Erreur lors de la lecture des services: {e}")
+                await client.disconnect()
                 return False
 
-            logger.info(f"✓ Connecté à {self.device_name}")
+            logger.info(f"✓ Connecté à {self.device_name} ({self.device_address})")
+            
+            # Assigner le client SEULEMENT si tout a réussi
+            self.client = client
             
             # Initialiser les caractéristiques
             await self._initialize_connection()
             return True
 
         except asyncio.TimeoutError:
-            logger.error("Timeout lors de la connexion BLE")
-            self.client = None
+            logger.error("Timeout lors de la connexion BLE (20s)")
+            if client and client.is_connected:
+                try:
+                    await client.disconnect()
+                except:
+                    pass
             return False
         except Exception as e:
-            logger.error(f"Erreur de connexion BLE: {e}")
-            self.client = None
+            logger.error(f"Erreur de connexion BLE: {type(e).__name__}: {e}")
+            if client and client.is_connected:
+                try:
+                    await client.disconnect()
+                except:
+                    pass
             return False
 
 
