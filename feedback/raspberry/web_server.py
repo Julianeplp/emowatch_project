@@ -1,8 +1,9 @@
-from flask import Flask, render_template, Response
+from flask import Flask, render_template, Response, jsonify
 import logging
 import cv2
 import time
 import queue
+import json
 
 # On importe le *type* du manager, pas l'instance
 from ble_manager import SmartwatchBLEManager
@@ -186,6 +187,104 @@ def create_app(manager_instance: SmartwatchBLEManager):
         return Response(
             generate_audio_raw(manager_instance),
             mimetype='application/octet-stream'
+        )
+    
+    @app.route('/api/emotion_status')
+    def emotion_status():
+        """Route pour obtenir le statut actuel des émotions (JSON)."""
+        try:
+            fused_emotion = manager_instance.get_current_fused_emotion()
+            
+            # Récupération des émotions individuelles
+            audio_label = manager_instance.audio_emotion_recognizer.get_current_emotion_label()
+            video_label = manager_instance.video_emotion_recognizer.get_current_emotion_label()
+            is_silent = manager_instance.audio_emotion_recognizer.get_is_silent()
+            
+            # Statut BLE
+            ble_connected = (manager_instance.client is not None and 
+                           manager_instance.client.is_connected if manager_instance.client else False)
+            
+            status = {
+                'fused': {
+                    'emotion': fused_emotion['dominant_emotion'],
+                    'confidence': float(fused_emotion['confidence']),
+                    'emotion_id': int(fused_emotion['dominant_id'])
+                },
+                'audio': {
+                    'emotion': audio_label,
+                    'silent': is_silent
+                },
+                'video': {
+                    'emotion': video_label
+                },
+                'ble': {
+                    'connected': ble_connected,
+                    'mode': manager_instance.mode
+                },
+                'timestamp': time.time()
+            }
+            
+            return jsonify(status)
+        except Exception as e:
+            logger.error(f"Erreur dans emotion_status: {e}")
+            return jsonify({'error': str(e)}), 500
+    
+    @app.route('/api/emotion_stream')
+    def emotion_stream():
+        """Route pour le streaming temps réel des émotions via Server-Sent Events."""
+        def generate():
+            """Générateur SSE pour les émotions."""
+            try:
+                while True:
+                    try:
+                        fused_emotion = manager_instance.get_current_fused_emotion()
+                        
+                        # Récupération des données
+                        audio_label = manager_instance.audio_emotion_recognizer.get_current_emotion_label()
+                        video_label = manager_instance.video_emotion_recognizer.get_current_emotion_label()
+                        is_silent = manager_instance.audio_emotion_recognizer.get_is_silent()
+                        
+                        ble_connected = (manager_instance.client is not None and 
+                                       manager_instance.client.is_connected if manager_instance.client else False)
+                        
+                        data = {
+                            'fused': {
+                                'emotion': fused_emotion['dominant_emotion'],
+                                'confidence': float(fused_emotion['confidence']),
+                                'emotion_id': int(fused_emotion['dominant_id'])
+                            },
+                            'audio': {
+                                'emotion': audio_label,
+                                'silent': is_silent
+                            },
+                            'video': {
+                                'emotion': video_label
+                            },
+                            'ble': {
+                                'connected': ble_connected,
+                                'mode': manager_instance.mode
+                            },
+                            'timestamp': time.time()
+                        }
+                        
+                        # Format SSE
+                        yield f"data: {json.dumps(data)}\n\n"
+                        
+                        time.sleep(0.5)  # Mise à jour toutes les 500ms
+                        
+                    except Exception as e:
+                        logger.error(f"Erreur dans le générateur SSE: {e}")
+                        time.sleep(1)
+            except (BrokenPipeError, ConnectionResetError, GeneratorExit):
+                logger.info("Client SSE déconnecté")
+        
+        return Response(
+            generate(),
+            mimetype='text/event-stream',
+            headers={
+                'Cache-Control': 'no-cache',
+                'X-Accel-Buffering': 'no'
+            }
         )
     
     return app
