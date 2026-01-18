@@ -30,6 +30,7 @@ class SmartwatchBLEManager:
          # Valeurs par défaut depuis la config
         self.device_name = config.communication.ble.device_name
         self.device_address = config.communication.ble.device_address or "80:F1:B2:6D:DC:26"
+        self.refresh_time = config.communication.ble.refresh_time or 2
         
         self.client: Optional[BleakClient] = None
         self.mode = "default"
@@ -198,8 +199,6 @@ class SmartwatchBLEManager:
                 except:
                     pass
             return False
-
-
 
     async def _initialize_connection(self):
         """Séquence d'initialisation après connexion réussie."""

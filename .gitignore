@@ -24,4 +24,5 @@ archive/*
 venv/
 
 # raspberry
-feedback/raspberry/models
+feedback/raspberry/models/wav2vec2_emotion
+feedback/raspberry/archive
