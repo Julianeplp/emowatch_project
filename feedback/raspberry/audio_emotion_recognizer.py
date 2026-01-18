@@ -19,7 +19,7 @@ logger.setLevel(logger_level)
 
 DEVICE = torch.device("cpu")
 WAV2VEC_MODEL_NAME = "audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim"
-USER_MODEL_PATH = "model/best_emotion_model.pth"
+USER_MODEL_PATH = config.audio.user_model_path
 
 class AudioEmotionRecognizer:
     """

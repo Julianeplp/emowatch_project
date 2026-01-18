@@ -12,6 +12,7 @@ audio:
   model_path: "models/audio_model.pth"
   mean_path: "models/audio_scaler_mean.npy"
   std_path: "models/audio_scaler_std.npy"
+  user_model_path: "models/best_emotion_model.pth"
 
 video:
   port: 8888
@@ -40,7 +41,7 @@ communication:
   ble:
     device_name: "EmotionWatch"
     device_address: "80:F1:B2:6D:DC:26"
-    enabled: false
+    enabled: true
     refresh_time: 0.5
     service_uuid: "caf9c3ee-6356-4726-a47a-62d9cd29c80b"
     mode_characteristic_uuid: "b8ce3d7f-b606-4e1e-b33b-ebe03fbbad1b"
