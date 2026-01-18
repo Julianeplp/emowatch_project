@@ -213,43 +213,69 @@ class AudioInput:
         try:
             self.server_socket.bind(('0.0.0.0', self.port))
             self.server_socket.listen(1)
+            logger.info(f"[Audio] Serveur TCP en écoute sur le port {self.port}")
         except Exception as e:
             logger.error(f"[Audio] Erreur bind TCP: {e}")
             self.is_running = False
             return
 
+        logger.info("[Audio] En attente de connexions...")
+        waiting_logged = True  # Pour ne pas spammer les logs
         while self.is_running:
             try:
                 self.server_socket.settimeout(1.0)
                 try:
+                    if not waiting_logged:
+                        logger.info("[Audio] En attente d'un client...")
+                        waiting_logged = True
                     conn, addr = self.server_socket.accept()
+                    waiting_logged = False  # Réinitialiser pour la prochaine attente
                 except socket.timeout:
                     continue
                 
                 logger.info(f"[Audio] Connexion acceptée de {addr}")
                 self._handle_tcp_client(conn)
+                logger.info("[Audio] Client déconnecté, retour en mode écoute...")
                 
             except Exception as e:
-                logger.error(f"[Audio] Erreur accept: {e}")
+                if self.is_running:  # Ne logger que si ce n'est pas un arrêt volontaire
+                    logger.error(f"[Audio] Erreur accept: {e}")
+                    time.sleep(1)  # Pause avant de réessayer
+        
+        logger.info("[Audio] Serveur TCP arrêté")
 
     def _handle_tcp_client(self, conn):
+        """Gère la communication avec un client TCP connecté."""
         try:
+            conn.settimeout(5.0)  # Timeout pour détecter les clients zombies
             while self.is_running:
-                # On lit par chunks
-                data = conn.recv(4096)
-                if not data:
+                try:
+                    # On lit par chunks
+                    data = conn.recv(4096)
+                    if not data:
+                        logger.info("[Audio] Client a fermé la connexion (pas de données)")
+                        break
+                    
+                    # Supposons que les données arrivent en int16 (standard PCM)
+                    # On convertit en float32 normalisé entre -1 et 1
+                    audio_chunk = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
+                    self._update_buffer(audio_chunk)
+                    
+                except socket.timeout:
+                    logger.warning("[Audio] Timeout réception (5s) - Client considéré déconnecté")
                     break
-                
-                # Supposons que les données arrivent en int16 (standard PCM)
-                # On convertit en float32 normalisé entre -1 et 1
-                audio_chunk = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
-                self._update_buffer(audio_chunk)
+                except Exception as e:
+                    logger.warning(f"[Audio] Erreur lors de la réception: {e}")
+                    break
                 
         except Exception as e:
             logger.error(f"[Audio] Erreur client TCP: {e}")
         finally:
-            conn.close()
-            logger.info("[Audio] Connexion client fermée")
+            try:
+                conn.close()
+            except:
+                pass
+            logger.info("[Audio] Connexion client fermée, prêt pour une nouvelle connexion")
 
     def _run_local_mic(self):
         # On supprime les logs ALSA bruyants lors de l'init

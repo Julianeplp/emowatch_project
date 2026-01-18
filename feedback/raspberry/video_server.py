@@ -2,15 +2,12 @@ import socket
 import threading
 import struct
 import time
-import sys
-try:
-    import cv2
-    import numpy as np
-except ImportError:
-    print("============ ERREUR MANQUANTE ============")
-    print("Les modules 'opencv-python' et 'numpy' sont nécessaires pour la vidéo.")
-    sys.exit(1)
-    sys.exit(1)
+import cv2
+import numpy as np
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 from config_loader import config
 class VideoServer:
@@ -29,7 +26,7 @@ class VideoServer:
         self.is_running = True
         self.thread = threading.Thread(target=self._run_server, daemon=True)
         self.thread.start()
-        print(f"[Video] Serveur démarré sur le port {self.port}")
+        logger.info(f"[Video] Serveur démarré sur le port {self.port}")
 
     def stop(self):
         self.is_running = False
@@ -53,54 +50,84 @@ class VideoServer:
         try:
             self.server_socket.bind((self.host, self.port))
             self.server_socket.listen(1)
+            logger.info(f"[Video] Serveur TCP en écoute sur le port {self.port}")
         except Exception as e:
-            print(f"[Video] Erreur bind: {e}")
+            logger.error(f"[Video] Erreur bind: {e}")
             self.is_running = False
             return
 
+        logger.info("[Video] En attente de connexions...")
+        waiting_logged = True  # Pour ne pas spammer les logs
         while self.is_running:
             try:
                 self.server_socket.settimeout(1.0)
                 try:
+                    if not waiting_logged:
+                        logger.info("[Video] En attente d'un client...")
+                        waiting_logged = True
                     conn, addr = self.server_socket.accept()
+                    waiting_logged = False  # Réinitialiser pour la prochaine attente
                 except socket.timeout:
                     continue
                 
                 self._handle_client(conn, addr)
+                logger.info("[Video] Client déconnecté, retour en mode écoute...")
+                
             except Exception as e:
-                print(f"[Video] Erreur accept: {e}")
+                if self.is_running:  # Ne logger que si ce n'est pas un arrêt volontaire
+                    logger.error(f"[Video] Erreur accept: {e}")
+                    time.sleep(1)  # Pause avant de réessayer
+        
+        logger.info("[Video] Serveur TCP arrêté")
 
     def _handle_client(self, conn, addr):
-        print(f"[Video] Connexion acceptée de {addr}")
+        """Gère la communication avec un client vidéo connecté."""
+        logger.info(f"[Video] Connexion acceptée de {addr}")
         try:
+            conn.settimeout(5.0)  # Timeout pour détecter les clients zombies
             while self.is_running:
-                data_len = conn.recv(4)
-                if not data_len: break
-                
-                length = struct.unpack('>I', data_len)[0]
-                
-                image_data = b''
-                while len(image_data) < length:
-                    packet = conn.recv(length - len(image_data))
-                    if not packet: return
-                    image_data += packet
-                
-                # Décodage
-                nparr = np.frombuffer(image_data, np.uint8)
-                frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+                try:
+                    data_len = conn.recv(4)
+                    if not data_len:
+                        logger.info("[Video] Client a fermé la connexion (pas de données)")
+                        break
+                    
+                    length = struct.unpack('>I', data_len)[0]
+                    
+                    image_data = b''
+                    while len(image_data) < length:
+                        packet = conn.recv(length - len(image_data))
+                        if not packet:
+                            logger.info("[Video] Connexion perdue pendant la réception")
+                            break  # Sortir de la boucle interne, pas de toute la fonction
+                        image_data += packet
+                    
+                    # Décodage
+                    nparr = np.frombuffer(image_data, np.uint8)
+                    frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
-                # Retourner l'image de 180 degrés
-                frame = cv2.rotate(frame, cv2.ROTATE_180)
-                
-                if frame is not None:
-                    with self.frame_lock:
-                        self.latest_frame = frame
+                    # Retourner l'image de 180 degrés
+                    frame = cv2.rotate(frame, cv2.ROTATE_180)
+                    
+                    if frame is not None:
+                        with self.frame_lock:
+                            self.latest_frame = frame
+                    
+                except socket.timeout:
+                    logger.warning("[Video] Timeout réception (5s) - Client considéré déconnecté")
+                    break
+                except Exception as e:
+                    logger.error(f"[Video] Erreur lors de la réception: {e}")
+                    break
                 
         except Exception as e:
-            print(f"[Video] Erreur client: {e}")
+            logger.error(f"[Video] Erreur client: {e}")
         finally:
-            print("[Video] Connexion client fermée")
-            conn.close()
+            try:
+                conn.close()
+            except:
+                pass
+            logger.info("[Video] Connexion client fermée, prêt pour une nouvelle connexion")
 
 if __name__ == "__main__":
     server = VideoServer()
@@ -110,5 +137,5 @@ if __name__ == "__main__":
         while True:
             time.sleep(1)
     except KeyboardInterrupt:
-        print("\nArrêt...")
+        logger.info("\nArrêt...")
         server.stop()
