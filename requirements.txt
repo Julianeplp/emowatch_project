@@ -1,0 +1,9 @@
+opencv-python
+numpy
+torch
+torchvision
+transformers
+bleak
+flask
+pyaudio
+Pillow

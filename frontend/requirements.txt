@@ -1,9 +1,0 @@
-setuptools
-pyaudio
-matplotlib
-webrtcvad
-scipy
-noisereduce
-librosa
-numpy
-pandas

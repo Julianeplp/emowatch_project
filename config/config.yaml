@@ -1,50 +1,51 @@
-project:
-  name: "EURECOM-S5-2028"
-  surname: "Emotion-Aware Interaction Aid for Autism Support"
-  version": "0.1"
-  author: "Antoine DANAELS - Thomas DOYEN - Juliane PHALIPPOU - Zide YANG"
+logger:
+  video: INFO
+  audio: INFO
+  fusion: INFO
 
-inputs:
-  video: true
-  audio: false
+audio:
+  mode: "LOCAL" # "TCP" or "LOCAL"
+  port: 8889
+  sample_rate: 16000
+  channels: 1
+  chunk_size: 1024
+  model_path: "models/audio_model.pth"
+  mean_path: "models/audio_scaler_mean.npy"
+  std_path: "models/audio_scaler_std.npy"
+  user_model_path: "models/best_emotion_model.pth"
 
-outputs:
-  display: true
-  save: false
+video:
+  port: 8888
+  width: 320
+  height: 240
 
-models:
-  random_forest:
-    use: true
-    parameters:
-      n_estimators: 200
-      max_depth: 15
+face_detection:
+  detection_time: 3.0
+  absence_time: 5.0
+  camera_index: 0 # 0 for local cam, -1 for network video stream
 
-  neural_network:
-    use: false
-    parameters:
-      layers: [64, 64, 10]
-      learning_rate: 0.001
+emotion_recognition:
+  model_path: "models/best_efficientnet_rafdb_ravdess1.pth"
+  dummy_mode: false
 
-paths:
-  dataset: "data/dataset"
-  models: "models"
-  logs: "logs"
-  registry_file: "models/registry.json"
+fusion:
+  video_weight: 0.52
+  audio_weight: 0.48
 
+web_server:
+  enabled: true
+  port: 5000
+  host: "0.0.0.0"
 
 communication:
   ble:
-    service_uuid: "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
-    mode_characteristic_uuid: "beb5483e-36e1-4688-b7f5-ea07361b26a7"
-    emotion_characteristic_uuid: "beb5483e-36e1-4688-b7f5-ea07361b26a8"
-    time_characteristic_uuid: "beb5483e-36e1-4688-b7f5-ea07361b26b1"
-    date_characteristic_uuid: "beb5483e-36e1-4688-b7f5-ea07361b26b2"
     device_name: "EmotionWatch"
-
-debug:
-  enabled: true
-  use_dummy_model: true
-
-training:
-  batch_size: 32
-  epochs: 100
+    device_address: "80:F1:B2:6D:DC:26"
+    enabled: true
+    refresh_time: 0.5
+    service_uuid: "caf9c3ee-6356-4726-a47a-62d9cd29c80b"
+    mode_characteristic_uuid: "b8ce3d7f-b606-4e1e-b33b-ebe03fbbad1b"
+    emotion_characteristic_uuid: "bf950b04-18cc-4522-9aad-45616450c939"
+    time_characteristic_uuid: "ae4804a8-50f7-4669-bf46-fe911a260136"
+    date_characteristic_uuid: "be68ea15-d433-4fd2-8f76-9f1296a29a23"
+    confidence_characteristic_uuid: "ce2e833e-0795-487f-8635-432106212937"
