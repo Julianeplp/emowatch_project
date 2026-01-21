@@ -1,25 +1,25 @@
-# Cache Python
+# Python cache
 __pycache__/
 source/__pycache__
 **/*.pyc
 
-# Dépendances et builds
+# Dependencies and builds
 lib/
 share/
 latexOCR/
 data/dataset/*
 models/**/*
-!data/.gitkeep  # garder la structure
+!data/.gitkeep  # keep structure
 
-# Fichiers de configuration
+# Configuration files
 .vscode/
 
-# Tests et fichiers temporaires
+# Tests and temporary files
 test/*
 temp/*
 archive/*
 
-# Environnements et config locales
+# Environments and local config
 .python-version
 venv/
 

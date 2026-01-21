@@ -27,7 +27,7 @@ LABEL_SMOOTHING = 0.05
 
 EARLYSTOP_PATIENCE = 30  # stop if no improvement for 30 epochs
 
-print(f"🚀 Running on {DEVICE}")
+print(f"Running on {DEVICE}")
 
 # Utility: MixUp
 def mixup_data(x, y, alpha=MIXUP_ALPHA):

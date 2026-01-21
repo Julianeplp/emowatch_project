@@ -2,6 +2,10 @@ import torch
 import torch.nn as nn
 
 class EmotionClassifier(nn.Module):
+    """
+    Neural network classifier for emotion recognition from audio features.
+    Takes concatenated mean and max pooled embeddings as input.
+    """
     def __init__(self, input_dim=1024, num_classes=7):
         super(EmotionClassifier, self).__init__()
         # We concatenate Mean Pooling + Max Pooling -> 1024 * 2 = 2048

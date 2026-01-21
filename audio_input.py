@@ -13,7 +13,7 @@ import os
 import sys
 from contextlib import contextmanager
 
-# Context manager pour supprimer les erreurs ALSA/Jack inutiles
+# Context manager to suppress noisy ALSA/Jack errors
 @contextmanager
 def no_alsa_err():
     try:
@@ -35,8 +35,8 @@ except ImportError:
 
 class AudioInput:
     """
-    Gère l'acquisition audio soit via un flux TCP, soit via le microphone local.
-    Maintient un buffer glissant des 3 dernières secondes.
+    Handles audio acquisition via TCP stream or local microphone.
+    Maintains a sliding buffer of the last 3 seconds.
     """
     
     def __init__(self):
@@ -49,9 +49,8 @@ class AudioInput:
         self.is_running = False
         self.thread: Optional[threading.Thread] = None
         
-        # Buffer circulaire pour 3 secondes d'audio
-        # Taille du buffer en nombre d'échantillons
-        self.buffer_duration = 3.0 # secondes
+        # Circular buffer for 3 seconds of audio
+        self.buffer_duration = 3.0  # seconds
         self.buffer_size = int(self.sample_rate * self.buffer_duration)
         self.audio_buffer = np.zeros(self.buffer_size, dtype=np.float32)
         self.buffer_lock = threading.Lock()
@@ -77,24 +76,24 @@ class AudioInput:
         if self.mode == "TCP":
             self.thread = threading.Thread(target=self._run_tcp_server, daemon=True)
             self.thread.start()
-            logger.info(f"[Audio] Serveur TCP démarré sur le port {self.port}")
+            logger.info(f"[Audio] TCP server started on port {self.port}")
             
         elif self.mode == "LOCAL":
             if pyaudio is None:
-                logger.error("[Audio] PyAudio manquant, impossible de démarrer en mode LOCAL")
+                logger.error("[Audio] PyAudio missing, cannot start LOCAL mode")
                 self.is_running = False
                 return
             self.thread = threading.Thread(target=self._run_local_mic, daemon=True)
             self.thread.start()
-            logger.info("[Audio] Capture microphone local démarrée")
+            logger.info("[Audio] Local microphone capture started")
             
         else:
-            logger.error(f"[Audio] Mode inconnu: {self.mode}")
+            logger.error(f"[Audio] Unknown mode: {self.mode}")
             self.is_running = False
 
     def stop(self):
         if not self.is_running:
-            return  # Déjà arrêté, ne rien faire
+            return  # Already stopped, nothing to do
             
         self.is_running = False
         
@@ -104,7 +103,7 @@ class AudioInput:
             except:
                 pass
         
-        # 1. D'abord fermer le stream pour débloquer le thread (read va échouer)
+        # Close stream first to unblock the thread (read will fail)
         if self.stream:
             try:
                 self.stream.stop_stream()
@@ -112,34 +111,34 @@ class AudioInput:
             except:
                 pass
                 
-        # 2. Attendre que le thread finisse PROPREMENT
+        # Wait for thread to finish cleanly
         if self.thread:
             self.thread.join(timeout=2.0)
             
-        # 3. Seulement ensuite, terminer PyAudio
+        # Only then terminate PyAudio
         if self.pa:
             try:
                 self.pa.terminate()
             except:
                 pass
 
-        logger.info("[Audio] Arrêté")
+        logger.info("[Audio] Stopped")
 
     def get_audio_block(self) -> np.ndarray:
         """
-        Récupère les 3 dernières secondes d'audio.
-        Retourne un tableau numpy de float32.
+        Returns the last 3 seconds of audio.
+        Returns a numpy array of float32.
         """
         with self.buffer_lock:
-            # On veut retourner le buffer ordonné chronologiquement
-            # Le buffer est circulaire, donc on doit le réarranger
+            # Return buffer in chronological order
+            # Buffer is circular, so we need to rearrange it
             return np.roll(self.audio_buffer, -self.buffer_index)
 
     def subscribe(self) -> queue.Queue:
         """
-        Retourne une Queue qui recevra les chunks audio (bytes) en temps réel.
+        Returns a Queue that will receive audio chunks (bytes) in real time.
         """
-        # Queue bornée pour éviter l'accumulation de latence
+        # Bounded queue to avoid latency buildup
         q = queue.Queue(maxsize=5) 
         with self.subscribers_lock:
             self.subscribers.append(q)
@@ -152,9 +151,9 @@ class AudioInput:
 
     def _notify_subscribers(self, audio_chunk: np.ndarray):
         """
-        Convertit le chunk en bytes (PCM 16-bit) et l'envoie aux abonnés.
+        Converts chunk to bytes (PCM 16-bit) and sends to subscribers.
         """
-        # Conversion float32 -> int16 pour le streaming WAV standard
+        # Convert float32 to int16 for standard WAV streaming
         pcm_data = (audio_chunk * 32767).astype(np.int16).tobytes()
         
         with self.subscribers_lock:
@@ -162,40 +161,38 @@ class AudioInput:
                 try:
                     q.put_nowait(pcm_data)
                 except queue.Full:
-                    # Si la queue est pleine, on vide tout pour repartir sur du frais (latence minimale)
-                    # Ou on drop juste le plus vieux ?
-                    # Pour du temps réel strict, mieux vaut dropper.
+                    # If queue is full, drop oldest to minimize latency
                     try:
-                        q.get_nowait() # On enlève le plus vieux
-                        q.put_nowait(pcm_data) # On met le nouveau
+                        q.get_nowait()  # Remove oldest
+                        q.put_nowait(pcm_data)  # Add new
                     except:
                         pass
 
     def _update_buffer(self, new_data: np.ndarray):
         """
-        Ajoute de nouvelles données au buffer circulaire.
-        new_data doit être un tableau numpy de float32.
+        Adds new data to the circular buffer.
+        new_data must be a numpy array of float32.
         """
         if new_data.size == 0:
             return
             
-        # 1. Mise à jour du buffer circulaire (pour l'IA)
+        # Update circular buffer for AI processing
         with self.buffer_lock:
-            # Si les nouvelles données sont plus grandes que le buffer, on garde juste la fin
+            # If new data is larger than buffer, keep only the end
             if new_data.size >= self.buffer_size:
                 self.audio_buffer[:] = new_data[-self.buffer_size:]
                 self.buffer_index = 0
             else:
-                # Sinon on remplit circulairement
+                # Otherwise fill circularly
                 remaining_space = self.buffer_size - self.buffer_index
                 
                 if new_data.size <= remaining_space:
                     self.audio_buffer[self.buffer_index:self.buffer_index + new_data.size] = new_data
                     self.buffer_index += new_data.size
                 else:
-                    # On remplit jusqu'à la fin
+                    # Fill to the end
                     self.audio_buffer[self.buffer_index:] = new_data[:remaining_space]
-                    # Et on boucle au début
+                    # Wrap around to beginning
                     overflow = new_data.size - remaining_space
                     self.audio_buffer[:overflow] = new_data[remaining_space:]
                     self.buffer_index = overflow
@@ -203,7 +200,7 @@ class AudioInput:
             if self.buffer_index >= self.buffer_size:
                 self.buffer_index = 0
         
-        # 2. Notification des abonnés (pour le Web Streaming)
+        # Notify subscribers for web streaming
         self._notify_subscribers(new_data)
 
     def _run_tcp_server(self):
@@ -213,72 +210,72 @@ class AudioInput:
         try:
             self.server_socket.bind(('0.0.0.0', self.port))
             self.server_socket.listen(1)
-            logger.info(f"[Audio] Serveur TCP en écoute sur le port {self.port}")
+            logger.info(f"[Audio] TCP server listening on port {self.port}")
         except Exception as e:
-            logger.error(f"[Audio] Erreur bind TCP: {e}")
+            logger.error(f"[Audio] TCP bind error: {e}")
             self.is_running = False
             return
 
-        logger.info("[Audio] En attente de connexions...")
-        waiting_logged = True  # Pour ne pas spammer les logs
+        logger.info("[Audio] Waiting for connections...")
+        waiting_logged = True  # Avoid spamming logs
         while self.is_running:
             try:
                 self.server_socket.settimeout(1.0)
                 try:
                     if not waiting_logged:
-                        logger.info("[Audio] En attente d'un client...")
+                        logger.info("[Audio] Waiting for client...")
                         waiting_logged = True
                     conn, addr = self.server_socket.accept()
-                    waiting_logged = False  # Réinitialiser pour la prochaine attente
+                    waiting_logged = False  # Reset for next wait
                 except socket.timeout:
                     continue
                 
-                logger.info(f"[Audio] Connexion acceptée de {addr}")
+                logger.info(f"[Audio] Connection accepted from {addr}")
                 self._handle_tcp_client(conn)
-                logger.info("[Audio] Client déconnecté, retour en mode écoute...")
+                logger.info("[Audio] Client disconnected, back to listening...")
                 
             except Exception as e:
-                if self.is_running:  # Ne logger que si ce n'est pas un arrêt volontaire
-                    logger.error(f"[Audio] Erreur accept: {e}")
-                    time.sleep(1)  # Pause avant de réessayer
+                if self.is_running:  # Only log if not intentional shutdown
+                    logger.error(f"[Audio] Accept error: {e}")
+                    time.sleep(1)  # Pause before retry
         
-        logger.info("[Audio] Serveur TCP arrêté")
+        logger.info("[Audio] TCP server stopped")
 
     def _handle_tcp_client(self, conn):
-        """Gère la communication avec un client TCP connecté."""
+        """Handles communication with connected TCP client."""
         try:
-            conn.settimeout(5.0)  # Timeout pour détecter les clients zombies
+            conn.settimeout(5.0)  # Timeout to detect zombie clients
             while self.is_running:
                 try:
-                    # On lit par chunks
+                    # Read in chunks
                     data = conn.recv(4096)
                     if not data:
-                        logger.info("[Audio] Client a fermé la connexion (pas de données)")
+                        logger.info("[Audio] Client closed connection (no data)")
                         break
                     
-                    # Supposons que les données arrivent en int16 (standard PCM)
-                    # On convertit en float32 normalisé entre -1 et 1
+                    # Assume data arrives as int16 (standard PCM)
+                    # Convert to float32 normalized between -1 and 1
                     audio_chunk = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
                     self._update_buffer(audio_chunk)
                     
                 except socket.timeout:
-                    logger.warning("[Audio] Timeout réception (5s) - Client considéré déconnecté")
+                    logger.warning("[Audio] Receive timeout (5s), client considered disconnected")
                     break
                 except Exception as e:
-                    logger.warning(f"[Audio] Erreur lors de la réception: {e}")
+                    logger.warning(f"[Audio] Receive error: {e}")
                     break
                 
         except Exception as e:
-            logger.error(f"[Audio] Erreur client TCP: {e}")
+            logger.error(f"[Audio] TCP client error: {e}")
         finally:
             try:
                 conn.close()
             except:
                 pass
-            logger.info("[Audio] Connexion client fermée, prêt pour une nouvelle connexion")
+            logger.info("[Audio] Client connection closed, ready for new connection")
 
     def _run_local_mic(self):
-        # On supprime les logs ALSA bruyants lors de l'init
+        # Suppress noisy ALSA logs during init
         with no_alsa_err():
             self.pa = pyaudio.PyAudio()
         
@@ -291,7 +288,7 @@ class AudioInput:
                 frames_per_buffer=self.chunk_size
             )
         except Exception as e:
-            logger.error(f"[Audio] Erreur ouverture micro: {e}")
+            logger.error(f"[Audio] Microphone open error: {e}")
             self.is_running = False
             return
 
@@ -301,5 +298,5 @@ class AudioInput:
                 audio_chunk = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
                 self._update_buffer(audio_chunk)
             except Exception as e:
-                logger.error(f"[Audio] Erreur lecture micro: {e}")
+                logger.error(f"[Audio] Microphone read error: {e}")
                 time.sleep(0.1)

@@ -17,11 +17,10 @@ logger.setLevel(logger_level)
 
 class VideoEmotionRecognizer:
     """
-    Charge un modèle PyTorch (EfficientNet) et utilise un thread dédié pour l'inférence
-    afin de ne pas bloquer l'application principale.
+    Loads a PyTorch model (EfficientNet) and uses a dedicated thread for inference
+    to avoid blocking the main application.
     """
     
-    # Ordre spécifique au modèle PyTorch fourni
     EMOTION_LABELS = ['surprised', 'fearful', 'disgust', 'happy', 'sad', 'angry', 'neutral']
     
     def __init__(self):
@@ -29,10 +28,9 @@ class VideoEmotionRecognizer:
         self.model = None
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         
-        # Chemin par défaut ou configuration
         _model_path = config.emotion_recognition.model_path
 
-        # Définition des transformations (taille 224x224 requise pour EfficientNet)
+        # Transformations for EfficientNet (requires 224x224 input)
         self.transform = transforms.Compose([
             transforms.Resize((224, 224)),
             transforms.ToTensor(),
@@ -41,81 +39,65 @@ class VideoEmotionRecognizer:
 
         if not self.dummy_mode:
             try:
-                logger.info(f"Chargement du modèle PyTorch sur {self.device}...")
+                logger.info(f"Loading PyTorch model on {self.device}...")
                 self.model = self._load_pytorch_model(_model_path)
-                logger.info(f"Modèle d'émotion chargé avec succès depuis: {_model_path}")
+                logger.info(f"Emotion model loaded successfully from: {_model_path}")
             except Exception as e:
-                logger.error(f"Impossible de charger le modèle depuis {_model_path}: {e}")
-                # En cas d'échec critique, on peut soit lever l'erreur, soit passer en dummy
-                # Ici on lève l'erreur pour signaler le problème de config
+                logger.error(f"Unable to load model from {_model_path}: {e}")
                 raise
         else:
-            logger.info("MODE DUMMY ACTIVE: Le modèle IA ne sera pas chargé. Des émotions simulées seront utilisées.")
+            logger.info("DUMMY MODE ACTIVE: AI model not loaded. Simulated emotions will be used.")
              
         try:
             neutral_index = self.EMOTION_LABELS.index("neutral")
-        except ValueError: neutral_index = 6
+        except ValueError: 
+            neutral_index = 6
             
         self.last_known_emotion_predictions = np.zeros(7, dtype=np.float32)
         self.last_known_emotion_predictions[neutral_index] = 1
         
-        # LifoQueue garantit que nous traitons toujours le visage le plus récent
+        # LifoQueue ensures we always process the most recent face
         self.inference_queue = queue.LifoQueue(maxsize=1) 
         self.inference_thread: Optional[threading.Thread] = None
         self.is_inferring = False
 
     def _load_pytorch_model(self, path):
-        """
-        Reconstruit l'architecture EfficientNet et charge les poids.
-        """
-        # Charge l'architecture de base sans les poids ImageNet
+        """Rebuilds EfficientNet architecture and loads weights"""
         model = models.efficientnet_b0(weights=None)
         
-        # Modifie la couche de classification pour correspondre aux 7 émotions
+        # Modify classifier head for 7 emotions
         num_features = model.classifier[1].in_features
         model.classifier[1] = nn.Sequential(
             nn.Dropout(p=0.2, inplace=True),
             nn.Linear(num_features, 7)
         )
         
-        # Charge les poids (state_dict)
-        # map_location assure que ça marche même si on passe de GPU à CPU
         model.load_state_dict(torch.load(path, map_location=self.device))
         model.to(self.device)
-        model.eval() # Mode évaluation (fige le dropout, batchnorm, etc.)
+        model.eval()
         return model
 
     def _preprocess_image(self, face_roi: np.ndarray):
-        """
-        Convertit l'image OpenCV (BGR/Numpy) en Tensor PyTorch prêt pour l'inférence.
-        """
+        """Converts OpenCV image (BGR) to PyTorch tensor"""
         try:
-            # 1. Conversion BGR (OpenCV) -> RGB
             face_rgb = cv2.cvtColor(face_roi, cv2.COLOR_BGR2RGB)
-            
-            # 2. Conversion en objet PIL Image
             pil_image = Image.fromarray(face_rgb)
-            
-            # 3. Application des transformations (Resize, Normalize, ToTensor)
             input_tensor = self.transform(pil_image)
-            
-            # 4. Ajout de la dimension batch (1, C, H, W) et envoi sur le device (CPU/GPU)
             input_tensor = input_tensor.unsqueeze(0).to(self.device)
             
             return input_tensor
         except Exception as e:
-            logger.error(f"Erreur de préprocessing: {e}")
+            logger.error(f"Preprocessing error: {e}")
             return None
 
     def _inference_loop(self):
-        """La boucle qui tourne dans le thread dédié."""
-        logger.info("Démarrage du thread d'inférence d'émotion.")
+        """Main loop running in dedicated inference thread"""
+        logger.info("Starting emotion inference thread")
         while self.is_inferring:
             try:
-                # Attend (bloquant) qu'un item soit dans la queue
                 face_roi = self.inference_queue.get(timeout=1.0)
                 
-                if face_roi is None: # "Poison pill" pour arrêter
+                if face_roi is None:
                     continue
 
                 if not self.dummy_mode:
@@ -123,17 +105,15 @@ class VideoEmotionRecognizer:
                         self.inference_queue.task_done()
                         continue
                     
-                    # --- Début de l'inférence PyTorch ---
                     input_tensor = self._preprocess_image(face_roi)
                     
                     if input_tensor is not None:
-                        with torch.no_grad(): # Désactive le calcul des gradients pour aller plus vite
+                        with torch.no_grad():
                             outputs = self.model(input_tensor)
                             self.last_known_emotion_predictions = torch.softmax(outputs, dim=1).cpu().numpy()[0]                         
 
-                    # --- Fin de l'inférence ---
                 else:
-                    # --- Mode Dummy "Intelligent" ---
+                    # Dummy mode simulates realistic emotion changes every 2-5 seconds
                     import time
                     import random
                     
@@ -155,30 +135,27 @@ class VideoEmotionRecognizer:
                     self.last_known_emotion_predictions = np.zeros(7, dtype=np.float32)
                     self.last_known_emotion_predictions[self.dummy_current_emotion_idx] = 1
                     time.sleep(0.05) 
-                    # ------------------
                 
-                logger.debug(f"Prédictions de l'émotion: {self.last_known_emotion_predictions}")
-                logger.debug(f"Prédiction : {self.get_current_emotion_label()}")
+                logger.debug(f"Emotion predictions: {self.last_known_emotion_predictions}")
+                logger.debug(f"Prediction: {self.get_current_emotion_label()}")
                 self.inference_queue.task_done() 
 
             except queue.Empty:
                 pass
             except Exception as e:
-                logger.error(f"Erreur dans le thread d'inférence: {e}")
+                logger.error(f"Error in inference thread: {e}")
         
-        logger.info("Arrêt du thread d'inférence d'émotion.")
+        logger.info("Stopping emotion inference thread")
 
     def start_inference_loop(self):
-        """Démarre le thread d'inférence."""
         if self.model is None and not self.dummy_mode:
-            logger.warning("Modèle non chargé et mode Dummy inactif, inférence impossible.")
+            logger.warning("Model not loaded and Dummy mode inactive, inference impossible")
             return
         self.is_inferring = True
         self.inference_thread = threading.Thread(target=self._inference_loop, daemon=True)
         self.inference_thread.start()
 
     def stop_inference_loop(self):
-        """Arrête le thread d'inférence."""
         self.is_inferring = False
         if self.inference_thread:
             try:
@@ -189,14 +166,14 @@ class VideoEmotionRecognizer:
 
     def queue_frame_for_analysis(self, face_roi: np.ndarray):
         """
-        Ajoute l'image d'un visage à la file d'attente (non-bloquant).
-        Cette méthode est appelée par le FaceDetector qui a extrait le visage de la frame caméra.
+        Adds a face image to the queue (non-blocking).
+        Called by FaceDetector after extracting face from camera frame.
         """
         if not self.is_inferring:
             return
             
         try:
-            # Efface l'ancien item pour toujours traiter le plus frais
+            # Clear old item to always process the freshest frame
             self.inference_queue.get_nowait()
         except queue.Empty:
             pass 

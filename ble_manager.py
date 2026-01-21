@@ -14,7 +14,7 @@ from emotion_fusion import EmotionFusion
 
 logger = logging.getLogger(__name__)
 
-# UUIDs depuis la config
+# UUIDs from config
 SERVICE_UUID = config.communication.ble.service_uuid
 MODE_CHARACTERISTIC_UUID = config.communication.ble.mode_characteristic_uuid
 EMOTION_CHARACTERISTIC_UUID = config.communication.ble.emotion_characteristic_uuid
@@ -26,8 +26,9 @@ EMOTION_LABELS = ['neutral', 'happy', 'sad', 'angry', 'surprised', 'fearful', 'd
 
 
 class SmartwatchBLEManager:
+    """Main orchestrator for BLE communication, emotion recognition, and face detection"""
+    
     def __init__(self):
-         # Valeurs par défaut depuis la config
         self.device_name = config.communication.ble.device_name
         self.device_address = config.communication.ble.device_address or "80:F1:B2:6D:DC:26"
         self.refresh_time = config.communication.ble.refresh_time or 2
@@ -36,18 +37,17 @@ class SmartwatchBLEManager:
         self.mode = "default"
 
         self._last_connection_attempt = 0
-        self._reconnect_delay = 5  # secondes entre chaque tentative
+        self._reconnect_delay = 5  # seconds between retry attempts
         
         self.video_emotion_recognizer = VideoEmotionRecognizer()
         self.face_detector = FaceDetector()
 
-        # --- Audio ---
+        # Audio setup
         self.audio_input = AudioInput() 
         self.audio_emotion_recognizer = AudioEmotionRecognizer()
         self.audio_emotion_recognizer.set_audio_input(self.audio_input)
         
         self.audio_input.start()
-        # -------------
         
         self.face_detector.set_callbacks(
             on_start=self._on_face_detected,
@@ -69,9 +69,7 @@ class SmartwatchBLEManager:
         self.set_mode("default")
 
     def _on_face_update(self, frame: np.ndarray, faces: list):
-        """
-        Callback non-bloquant. Appelé à haute fréquence par FaceDetector.
-        """        
+        """Called at high frequency by FaceDetector"""
         if self.mode != "conversation" or len(faces) == 0:
             return
             
@@ -81,110 +79,104 @@ class SmartwatchBLEManager:
             self.video_emotion_recognizer.queue_frame_for_analysis(face_roi)
             
         except Exception as e:
-            logger.warning(f"Erreur dans _on_face_update: {e}")
+            logger.warning(f"Error in _on_face_update: {e}")
     
     def _on_disconnect(self, client):
-        """Callback appelé automatiquement lors d'une déconnexion."""
+        """Called automatically on disconnection"""
         if self.client is not None:
-            logger.warning(f"Déconnecté de {self.device_name}")
+            logger.warning(f"Disconnected from {self.device_name}")
             self.client = None
 
     async def scan_and_connect(self) -> bool:
         """
-        Version simplifiée de la connexion BLE.
-        Retourne True si connecté, False sinon.
+        Simplified BLE connection.
+        Returns True if connected, False otherwise.
         """
-        # Éviter les tentatives trop rapprochées
+        # Avoid rapid retry attempts
         now = time.time()
         if now - self._last_connection_attempt < self._reconnect_delay:
             return False
         
         self._last_connection_attempt = now
 
-        # Vérifier que l'adresse est définie
         if not self.device_address:
-            logger.error("Adresse MAC BLE non définie dans la config")
+            logger.error("BLE MAC address not defined in config")
             return False
 
-        # Variable locale pour éviter les race conditions
+        # Local variable to avoid race conditions
         client = None
 
         try:
-            # Nettoyer l'ancienne connexion si elle existe
+            # Clean up old connection if exists
             if self.client is not None:
                 old_client = self.client
-                self.client = None  # Libérer immédiatement la référence
+                self.client = None
                 try:
                     if old_client.is_connected:
                         await old_client.disconnect()
                     await asyncio.sleep(0.5)
                 except Exception as e:
-                    logger.debug(f"Nettoyage connexion précédente: {e}")
+                    logger.debug(f"Previous connection cleanup: {e}")
 
-            # Créer un nouveau client
-            logger.info(f"Tentative de connexion BLE vers {self.device_address}...")
+            # Create new client
+            logger.info(f"Attempting BLE connection to {self.device_address}...")
             client = BleakClient(
                 self.device_address,
                 timeout=20.0,
                 disconnected_callback=self._on_disconnect
             )
 
-            # Tenter la connexion
             await client.connect()
             
-            # Vérification immédiate
             if not client.is_connected:
-                logger.warning("Connexion BLE refusée immédiatement")
+                logger.warning("BLE connection rejected immediately")
                 return False
             
-            # Attendre que les services GATT soient prêts (critique sur Raspberry Pi)
-            logger.debug("Attente de la stabilisation GATT...")
+            # Wait for GATT services to be ready (critical on Raspberry Pi)
+            logger.debug("Waiting for GATT stabilization...")
             await asyncio.sleep(3.0)
 
-            # Re-vérifier après le délai
             if not client.is_connected:
-                logger.warning("Connexion BLE perdue pendant l'initialisation GATT")
+                logger.warning("BLE connection lost during GATT initialization")
                 return False
 
-            # Vérifier que les services sont disponibles
+            # Verify services are available
             try:
                 services = client.services
                 if not services:
-                    logger.warning("Aucun service GATT disponible")
+                    logger.warning("No GATT services available")
                     await client.disconnect()
                     return False
                 
-                # Compter les services
                 service_list = list(services)
-                logger.info(f"✓ Services GATT disponibles: {len(service_list)} service(s)")
+                logger.info(f"GATT services available: {len(service_list)} service(s)")
                 
-                # Vérifier si notre service existe
+                # Check if our target service exists
                 service_found = False
                 for service in service_list:
                     logger.debug(f"  - Service: {service.uuid}")
                     if service.uuid.lower() == SERVICE_UUID.lower():
                         service_found = True
-                        logger.info(f"✓ Service cible trouvé: {SERVICE_UUID}")
+                        logger.info(f"Target service found: {SERVICE_UUID}")
                 
                 if not service_found:
-                    logger.warning(f"Service {SERVICE_UUID} non trouvé sur l'appareil")
+                    logger.warning(f"Service {SERVICE_UUID} not found on device")
                 
             except Exception as e:
-                logger.error(f"Erreur lors de la lecture des services: {e}")
+                logger.error(f"Error reading services: {e}")
                 await client.disconnect()
                 return False
 
-            logger.info(f"✓ Connecté à {self.device_name} ({self.device_address})")
+            logger.info(f"Connected to {self.device_name} ({self.device_address})")
             
-            # Assigner le client SEULEMENT si tout a réussi
+            # Assign client ONLY if everything succeeded
             self.client = client
             
-            # Initialiser les caractéristiques
             await self._initialize_connection()
             return True
 
         except asyncio.TimeoutError:
-            logger.error("Timeout lors de la connexion BLE (20s)")
+            logger.error("BLE connection timeout (20s)")
             if client and client.is_connected:
                 try:
                     await client.disconnect()
@@ -192,7 +184,7 @@ class SmartwatchBLEManager:
                     pass
             return False
         except Exception as e:
-            logger.error(f"Erreur de connexion BLE: {type(e).__name__}: {e}")
+            logger.error(f"BLE connection error: {type(e).__name__}: {e}")
             if client and client.is_connected:
                 try:
                     await client.disconnect()
@@ -201,192 +193,180 @@ class SmartwatchBLEManager:
             return False
 
     async def _initialize_connection(self):
-        """Séquence d'initialisation après connexion réussie."""
-        # Augmentation du délai de stabilisation (4s pour être vraiment sûr)
-        logger.info("Stabilisation du lien BLE (4s)...")
+        """Initialization sequence after successful connection"""
+        # Extra stabilization delay (4s to be safe)
+        logger.info("Stabilizing BLE link (4s)...")
         await asyncio.sleep(4.0)
         
-        logger.info("[1/3] Envoi de l'heure...")
+        logger.info("[1/3] Sending time...")
         try:
             await self.send_time()
-            logger.info("[1/3] ✓ Heure envoyée avec succès")
+            logger.info("[1/3] Time sent successfully")
         except Exception as e:
-            logger.error(f"[1/3] ✗ ECHEC envoi heure: {e}")
-            # On continue quand même
+            logger.error(f"[1/3] FAILED sending time: {e}")
         
         await asyncio.sleep(1.0)
         
-        logger.info("[2/3] Envoi de la date...")
+        logger.info("[2/3] Sending date...")
         try:
             await self.send_date()
-            logger.info("[2/3] ✓ Date envoyée avec succès")
+            logger.info("[2/3] Date sent successfully")
         except Exception as e:
-            logger.error(f"[2/3] ✗ ECHEC envoi date: {e}")
+            logger.error(f"[2/3] FAILED sending date: {e}")
         
         await asyncio.sleep(1.0)
         
-        logger.info("[3/3] Envoi du mode initial...")
+        logger.info("[3/3] Sending initial mode...")
         try:
             await self._async_send_mode(self.mode)
-            logger.info("[3/3] ✓ Mode envoyé avec succès")
+            logger.info("[3/3] Mode sent successfully")
         except Exception as e:
-            logger.error(f"[3/3] ✗ ECHEC envoi mode: {e}")
+            logger.error(f"[3/3] FAILED sending mode: {e}")
         
-        logger.info("Séquence d'initialisation terminée!")
+        logger.info("Initialization sequence complete!")
     
     async def send_time(self):
-        if not self.client or not self.client.is_connected: return
+        if not self.client or not self.client.is_connected: 
+            return
         try:
             now = datetime.now()
-            # Format strict: HH:MM:SS (8 caractères)
+            # Strict format: HH:MM:SS (8 characters)
             time_str = f"{now.hour:02}:{now.minute:02}:{now.second:02}"
             if len(time_str) != 8:
-                # Fallback de sécurité si jamais
                 time_str = time_str[:8]
             
-            logger.debug(f"Ecriture caractéristique Time: '{time_str}'")
+            logger.debug(f"Writing Time characteristic: '{time_str}'")
             await self.client.write_gatt_char(TIME_CHARACTERISTIC_UUID, time_str.encode(), response=True)
-            logger.info(f"Heure envoyée: {time_str}")
+            logger.info(f"Time sent: {time_str}")
         except Exception as e: 
-            logger.error(f"Erreur d'envoi de l'heure: {e}")
+            logger.error(f"Error sending time: {e}")
             raise e
 
     async def send_date(self):
-        if not self.client or not self.client.is_connected: return
+        if not self.client or not self.client.is_connected: 
+            return
         try:
             now = datetime.now()
-            # Format strict: DD/MM/YYYY (10 caractères)
+            # Strict format: DD/MM/YYYY (10 characters)
             date_str = f"{now.day:02}/{now.month:02}/{now.year:04}"
             if len(date_str) != 10:
-                # Fallback de sécurité
                 date_str = date_str[:10]
                 
-            logger.debug(f"Ecriture caractéristique Date: '{date_str}'")
+            logger.debug(f"Writing Date characteristic: '{date_str}'")
             await self.client.write_gatt_char(DATE_CHARACTERISTIC_UUID, date_str.encode(), response=True)
-            logger.info(f"Date envoyée: {date_str}")
+            logger.info(f"Date sent: {date_str}")
         except Exception as e: 
-            logger.error(f"Erreur d'envoi de la date: {e}")
+            logger.error(f"Error sending date: {e}")
             raise e
     
     async def send_emotion(self, emotion_id: int):
-        if not self.client or not self.client.is_connected or self.mode != "conversation": return
+        if not self.client or not self.client.is_connected or self.mode != "conversation": 
+            return
         try:
             await self.client.write_gatt_char(EMOTION_CHARACTERISTIC_UUID, emotion_id.to_bytes(1, byteorder='little'))
-            logger.info(f"Émotion envoyée (ID): {emotion_id}")
+            logger.info(f"Emotion sent (ID): {emotion_id}")
         except Exception as e: 
-            logger.error(f"Erreur d'envoi de l'émotion: {e}")
+            logger.error(f"Error sending emotion: {e}")
             raise e
     
     def set_mode(self, mode: str):
-        """Change le mode (synchrone) et planifie l'envoi BLE si activé."""
+        """Changes mode (sync) and schedules BLE send if enabled"""
         if mode not in ["conversation", "default"]: 
-            logger.warning(f"Mode invalide: {mode}")
+            logger.warning(f"Invalid mode: {mode}")
             return
         
         self.mode = mode
-        logger.info(f"Mode changé: {mode}")
+        logger.info(f"Mode changed: {mode}")
 
         if self.ble_enabled and self.loop and self.loop.is_running():
-            logger.debug("Planification de l'envoi du mode BLE...")
+            logger.debug("Scheduling BLE mode send...")
             asyncio.run_coroutine_threadsafe(self._async_send_mode(mode), self.loop)
 
     async def _async_send_mode(self, mode: str):
-        """Partie asynchrone pour envoyer le mode via BLE."""
+        """Async part for sending mode via BLE"""
         mode_id = 1 if mode == "conversation" else 0
         try:
             if self.client and self.client.is_connected:
                 await self.client.write_gatt_char(MODE_CHARACTERISTIC_UUID, mode_id.to_bytes(1, byteorder='little'))
-                logger.info(f"Mode envoyé via BLE: {mode} (ID: {mode_id})")
+                logger.info(f"Mode sent via BLE: {mode} (ID: {mode_id})")
         except Exception as e:
-            logger.error(f"Erreur d'envoi du mode BLE: {e}")
+            logger.error(f"Error sending BLE mode: {e}")
 
     def get_current_fused_emotion(self) -> dict:
-        """
-        Récupère les prédictions courantes (Audio + Vidéo) et retourne la fusion.
-        """
-        # 1. Emotion Visuelle
+        """Gets current predictions (Audio + Video) and returns fusion"""
         visual_emotion_predictions = self.video_emotion_recognizer.get_current_prediction()
-        
-        # 2. Emotion Audio
         audio_emotion_predictions = self.audio_emotion_recognizer.get_current_prediction()
         is_silent = self.audio_emotion_recognizer.get_is_silent()
         
-        # Fusion des émotions
         return self.emotion_fusion.fuse(audio_emotion_predictions, visual_emotion_predictions, ignore_audio=is_silent)
 
     async def send_confidence(self, confidence: float):
-        if not self.client or not self.client.is_connected or self.mode != "conversation": return
+        if not self.client or not self.client.is_connected or self.mode != "conversation": 
+            return
         try:
-            # Conversion 0.0-1.0 -> 0-100 (int)
+            # Convert 0.0-1.0 to 0-100 (int)
             confidence_percent = int(confidence * 100)
-            confidence_percent = max(0, min(100, confidence_percent)) # Clamp 0-100
+            confidence_percent = max(0, min(100, confidence_percent))
             
             await self.client.write_gatt_char(CONFIDENCE_CHARACTERISTIC_UUID, confidence_percent.to_bytes(1, byteorder='little'))
-            logger.info(f"Confiance envoyée: {confidence_percent}%")
+            logger.info(f"Confidence sent: {confidence_percent}%")
         except Exception as e: 
-            logger.error(f"Erreur d'envoi de la confiance: {e}")
-            # On ne raise pas forcément ici pour ne pas casser la boucle principale
+            logger.error(f"Error sending confidence: {e}")
             
-    # TODO: le delay d'envoie doit être configurable
     async def emotion_loop(self):
-        """Boucle pour envoyer les émotions (BLE) toutes les 2 secondes"""
+        """Sends emotions via BLE every 2 seconds"""
         while self.is_running:
             if self.mode == "conversation" and self.client and self.client.is_connected:
                 try:
                     fused_emotion = self.get_current_fused_emotion()
                     
-                    # Envoi de l'émotion fusionnée en int
                     emotion_id = int(fused_emotion['dominant_id'])
                     await self.send_emotion(emotion_id)
                     
-                    # Envoi de la confiance
                     confidence = float(fused_emotion['confidence'])
                     await self.send_confidence(confidence)
                     
                 except Exception as e:
-                    logger.error(f"Erreur d'envoi de l'émotion/confiance: {e}")
+                    logger.error(f"Error sending emotion/confidence: {e}")
             await asyncio.sleep(2)
             
     async def start(self):
-        """Démarre le gestionnaire BLE (uniquement la boucle BLE)."""
+        """Starts BLE manager (BLE loop only)"""
         self.is_running = True
         self.loop = asyncio.get_event_loop()
         
         while self.is_running:
-            # Vérifier l'état de la connexion
+            # Check connection state
             if self.client is None or not self.client.is_connected:
                 success = await self.scan_and_connect()
                 if success:
-                    logger.info("Connexion BLE établie")
+                    logger.info("BLE connection established")
                 else:
-                    # Attendre avant la prochaine tentative
                     await asyncio.sleep(self._reconnect_delay)
             else:
-                # Connexion active, attendre un peu
                 await asyncio.sleep(1)
 
     async def start_without_BLE(self):
-        """Démarre une boucle asyncio 'vide' pour les callbacks si BLE est désactivé."""
+        """Starts an empty asyncio loop for callbacks when BLE is disabled"""
         self.is_running = True
-        self.ble_enabled = False # Confirme que le BLE est désactivé
+        self.ble_enabled = False
         self.loop = asyncio.get_event_loop()
-        logger.info("Mode BLE désactivé. L'application tourne (analyse IA + Web).")
+        logger.info("BLE mode disabled. Application running (AI analysis + Web)")
         
         while self.is_running:
-            await asyncio.sleep(1) # Garde la boucle asyncio en vie
+            await asyncio.sleep(1)
             
     async def stop(self):
-        """Arrête proprement le gestionnaire BLE."""
-        logger.info("Arrêt du gestionnaire BLE...")
+        """Clean shutdown of BLE manager"""
+        logger.info("Stopping BLE manager...")
         self.is_running = False
         
-        # Déconnecter proprement
         if self.client is not None:
             try:
                 if self.client.is_connected:
                     await self.client.disconnect()
-                    logger.info("Déconnexion BLE réussie")
+                    logger.info("BLE disconnection successful")
             except Exception as e:
-                logger.error(f"Erreur lors de la déconnexion: {e}")
+                logger.error(f"Error during disconnection: {e}")
             finally:
                 self.client = None

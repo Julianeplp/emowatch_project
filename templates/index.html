@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Reconnaissance d'Émotions - Dashboard</title>
+    <title>Emotion Recognition - Dashboard</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -15,7 +15,7 @@
     <div class="container">
         <!-- Header -->
         <div class="header">
-            <h1>Reconnaissance d'Émotions</h1>
+            <h1>Emotion Recognition</h1>
         </div>
 
         <!-- Main Grid -->
@@ -24,12 +24,12 @@
             <div class="card">
                 <div class="card-title">
                     <span class="card-title-icon">📹</span>
-                    Flux Vidéo
+                    Video Stream
                 </div>
                 <div class="video-container">
-                    <img src="{{ url_for('video_feed') }}" class="video-feed" alt="Flux vidéo">
+                    <img src="{{ url_for('video_feed') }}" class="video-feed" alt="Video stream">
                     <div class="video-overlay">
-                        <span id="video-status">● En direct</span>
+                        <span id="video-status">● Live</span>
                     </div>
                 </div>
             </div>
@@ -40,7 +40,7 @@
                 <div class="card">
                     <div class="card-title">
                         <span class="card-title-icon">⌚</span>
-                        Simulation Montre
+                        Watch Simulation
                     </div>
                     <div class="watch-container">
                         <div class="watch-display" id="watchDisplay">
@@ -49,7 +49,7 @@
                         </div>
                         <div class="confidence-bar">
                             <div class="confidence-bar-label">
-                                <span>Confiance</span>
+                                <span>Confidence</span>
                                 <span id="confidenceValue">0%</span>
                             </div>
                             <div class="confidence-bar-track">
@@ -63,7 +63,7 @@
                 <div class="card">
                     <div class="card-title">
                         <span class="card-title-icon">📊</span>
-                        État Système
+                        System Status
                     </div>
                     <div class="status-grid">
                         <div class="status-item">
@@ -71,15 +71,15 @@
                             <div class="status-value" id="audioEmotion">-</div>
                         </div>
                         <div class="status-item">
-                            <div class="status-label">Vidéo</div>
+                            <div class="status-label">Video</div>
                             <div class="status-value" id="videoEmotion">-</div>
                         </div>
                         <div class="status-item">
-                            <div class="status-label">Connexion BLE</div>
+                            <div class="status-label">BLE Connection</div>
                             <div class="status-value">
                                 <span class="badge badge-error" id="bleStatus">
                                     <span class="dot dot-error"></span>
-                                    Déconnecté
+                                    Disconnected
                                 </span>
                             </div>
                         </div>
@@ -94,13 +94,13 @@
                 <div class="card">
                     <div class="card-title">
                         <span class="card-title-icon">🔊</span>
-                        Contrôles Audio
+                        Audio Controls
                     </div>
                     <div class="audio-controls">
                         <button class="btn btn-primary" id="startAudio">
-                            ▶ Activer le flux audio
+                            ▶ Enable audio stream
                         </button>
-                        <div id="audioStatus">Audio inactif</div>
+                        <div id="audioStatus">Audio inactive</div>
                     </div>
                 </div>
             </div>
@@ -108,24 +108,20 @@
     </div>
 
     <script>
-        // ========================
-        // Configuration & État
-        // ========================
+        // Configuration & State
         const EMOTION_CONFIG = {
-            neutral: { emoji: '😐', label: 'Neutre', color: 'neutral' },
-            happy: { emoji: '😊', label: 'Joyeux', color: 'happy' },
-            sad: { emoji: '😢', label: 'Triste', color: 'sad' },
-            angry: { emoji: '😠', label: 'En colère', color: 'angry' },
-            surprised: { emoji: '😲', label: 'Surpris', color: 'surprised' },
-            fearful: { emoji: '😨', label: 'Apeuré', color: 'fearful' },
-            disgust: { emoji: '🤢', label: 'Dégoûté', color: 'disgust' }
+            neutral: { emoji: '😐', label: 'Neutral', color: 'neutral' },
+            happy: { emoji: '😊', label: 'Happy', color: 'happy' },
+            sad: { emoji: '😢', label: 'Sad', color: 'sad' },
+            angry: { emoji: '😠', label: 'Angry', color: 'angry' },
+            surprised: { emoji: '😲', label: 'Surprised', color: 'surprised' },
+            fearful: { emoji: '😨', label: 'Fearful', color: 'fearful' },
+            disgust: { emoji: '🤢', label: 'Disgusted', color: 'disgust' }
         };
 
         let currentEmotion = 'neutral';
 
-        // ========================
-        // Éléments DOM
-        // ========================
+        // DOM Elements
         const watchDisplay = document.getElementById('watchDisplay');
         const watchEmoji = document.getElementById('watchEmoji');
         const watchLabel = document.getElementById('watchLabel');
@@ -138,9 +134,7 @@
         const startAudioBtn = document.getElementById('startAudio');
         const audioStatus = document.getElementById('audioStatus');
 
-        // ========================
-        // Server-Sent Events pour le streaming temps réel
-        // ========================
+        // Server-Sent Events for real-time streaming
         function startEmotionStream() {
             const eventSource = new EventSource('/api/emotion_stream');
 
@@ -149,23 +143,21 @@
                     const data = JSON.parse(event.data);
                     updateUI(data);
                 } catch (e) {
-                    console.error('Erreur parsing SSE:', e);
+                    console.error('SSE parsing error:', e);
                 }
             };
 
             eventSource.onerror = function (error) {
-                console.error('Erreur SSE:', error);
-                // Reconnexion automatique gérée par le navigateur
+                console.error('SSE error:', error);
+                // Automatic reconnection handled by browser
             };
 
-            console.log('Streaming SSE démarré');
+            console.log('SSE streaming started');
         }
 
-        // ========================
-        // Mise à jour de l'interface
-        // ========================
+        // UI Update
         function updateUI(data) {
-            // Émotion fusionnée (montre)
+            // Fused emotion (watch)
             const emotion = data.fused.emotion;
             const confidence = data.fused.confidence;
 
@@ -174,12 +166,12 @@
                 currentEmotion = emotion;
             }
 
-            // Confiance
+            // Confidence
             const confidencePercent = Math.round(confidence * 100);
             confidenceValue.textContent = confidencePercent + '%';
             confidenceFill.style.width = confidencePercent + '%';
 
-            // Émotions individuelles
+            // Individual emotions
             audioEmotion.textContent = capitalizeFirst(data.audio.emotion);
             if (data.audio.silent) {
                 audioEmotion.innerHTML += ' <span style="font-size: 0.75rem; color: var(--text-muted);">(silence)</span>';
@@ -187,7 +179,7 @@
 
             videoEmotion.textContent = capitalizeFirst(data.video.emotion);
 
-            // Statut BLE
+            // BLE Status
             updateBLEStatus(data.ble.connected);
 
             // Mode
@@ -197,11 +189,11 @@
         function updateWatchDisplay(emotion) {
             const config = EMOTION_CONFIG[emotion] || EMOTION_CONFIG.neutral;
 
-            // Mise à jour du contenu
+            // Update content
             watchEmoji.textContent = config.emoji;
             watchLabel.textContent = config.label.toUpperCase();
 
-            // Mise à jour des classes CSS pour les couleurs
+            // Update CSS classes for colors
             watchDisplay.className = 'watch-display';
             watchDisplay.classList.add('emotion-' + config.color);
         }
@@ -209,10 +201,10 @@
         function updateBLEStatus(connected) {
             if (connected) {
                 bleStatus.className = 'badge badge-success';
-                bleStatus.innerHTML = '<span class="dot dot-success"></span> Connecté';
+                bleStatus.innerHTML = '<span class="dot dot-success"></span> Connected';
             } else {
                 bleStatus.className = 'badge badge-error';
-                bleStatus.innerHTML = '<span class="dot dot-error"></span> Déconnecté';
+                bleStatus.innerHTML = '<span class="dot dot-error"></span> Disconnected';
             }
         }
 
@@ -221,9 +213,7 @@
             return str.charAt(0).toUpperCase() + str.slice(1);
         }
 
-        // ========================
-        // Audio Streaming (code existant)
-        // ========================
+        // Audio Streaming
         let audioContext;
         let isPlaying = false;
 
@@ -235,14 +225,14 @@
                     sampleRate: 16000,
                 });
 
-                audioStatus.textContent = "Connexion au flux audio...";
+                audioStatus.textContent = "Connecting to audio stream...";
 
                 const response = await fetch('/audio_raw');
                 const reader = response.body.getReader();
 
                 isPlaying = true;
                 startAudioBtn.disabled = true;
-                audioStatus.textContent = "✓ Lecture en cours";
+                audioStatus.textContent = "✓ Playing";
                 audioStatus.style.color = 'var(--accent-green)';
 
                 let nextStartTime = audioContext.currentTime + 0.1;
@@ -251,7 +241,7 @@
                     const { done, value } = await reader.read();
                     if (done) break;
 
-                    // Conversion Int16 → Float32
+                    // Convert Int16 to Float32
                     const int16Data = new Int16Array(value.buffer, value.byteOffset, value.byteLength / 2);
                     const float32Data = new Float32Array(int16Data.length);
 
@@ -274,19 +264,17 @@
                     nextStartTime += audioBuffer.duration;
                 }
             } catch (e) {
-                console.error("Erreur audio:", e);
-                audioStatus.textContent = "✗ Erreur: " + e.message;
+                console.error("Audio error:", e);
+                audioStatus.textContent = "✗ Error: " + e.message;
                 audioStatus.style.color = 'var(--accent-red)';
                 isPlaying = false;
                 startAudioBtn.disabled = false;
             }
         });
 
-        // ========================
-        // Initialisation
-        // ========================
+        // Initialization
         document.addEventListener('DOMContentLoaded', () => {
-            console.log('Dashboard chargé');
+            console.log('Dashboard loaded');
             startEmotionStream();
         });
     </script>
