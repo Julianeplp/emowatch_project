@@ -1,0 +1,532 @@
+\documentclass{article}
+
+% Language setting
+% Replace `english' with e.g. `spanish' to change the document language
+\usepackage[english]{babel}
+\usepackage{placeins}
+
+% Set page size and margins
+% Replace `letterpaper' with `a4paper' for UK/EU standard size
+\usepackage[letterpaper,top=2cm,bottom=2cm,left=3cm,right=3cm,marginparwidth=1.75cm]{geometry}
+
+% Useful packages
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage[colorlinks=true, allcolors=blue]{hyperref}
+\usepackage{float}
+\usepackage{todonotes}
+
+
+
+\begin{document}
+\begin{titlepage}
+    \centering
+    \vspace*{0.5cm}
+    
+    % --- LOGO ---
+    \includegraphics[width=0.4\textwidth]{EURECOM_logo.png}\\[1.5cm] 
+    
+    % --- TITRE DU PROJET ---
+    {\huge \bfseries Real-Time Multimodal Emotion Translator for ASD Support}\\[0.5cm]
+    {\large \bfseries By EmoWatch (Group 1A)}\\[1.5cm]
+
+    \todo{Logo du projet}
+    \vfill
+
+    % --- INFORMATIONS DU GROUPE ---
+    \begin{minipage}{0.4\textwidth}
+        \begin{flushleft} \large
+            \emph{Authors:}\\
+            Antoine \textsc{Danaels}\\
+            Thomas \textsc{Doyen}\\
+            Juliane \textsc{Phalippou}\\
+            Zide \textsc{Yang}
+        \end{flushleft}
+    \end{minipage}
+    \begin{minipage}{0.4\textwidth}
+        \begin{flushright} \large
+            \emph{Tutor:} \\
+            Antonio FAONIO\\ 
+            \vspace{0.5cm}
+            \emph{Coach:} \\
+            Salem KUBWAYO
+        \end{flushright}
+    \end{minipage}
+
+    \vfill
+
+    {\bfseries Engineering Track Project S5}\\[0.5cm]
+    {\bfseries Final Report }\\[1.5cm]
+
+
+    % --- DATE ET PIED DE PAGE ---
+    {\large January 24, 2026} \\[2cm]
+    
+    \vfill
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Introduction}
+\subsection{Context and motivation of the project}
+
+According to the World Health Organization (WHO), Autistic Spectrum Disorders (ASD) is a diverse group of conditions where the symptoms are characterized by difficulty in social communication.
+According to the same organization, there is about 1 autistic people in 127 people on Earth. These people often have trouble recognizing other people's emotions, especially for the emotions of fear and surprise.
+
+Thus, this non negligible part of the global population is often misunderstood, and unfortunately have trouble connecting with other people. We want to help them integrate in the society without having to deal with the hardships their difference causes them to have. 
+
+\subsection{Problem statement and objectives}
+
+The core problem we address is the difficulty people with ASD face in interpreting non-verbal cues, specifically facial expressions and vocal intonations. Our objective is to build a real-time, wearable system that acts as an "emotional translator". The system must be:
+\begin{itemize}
+    \item \textbf{Portable}: Wearable on the user (glasses + watch).
+    \item \textbf{Real-time}: Providing immediate feedback during conversations.
+    \item \textbf{Multimodal}: Analyzing both audio and video for better accuracy.
+    \item \textbf{Discreet}: Not interfering with the natural flow of social interaction.
+\end{itemize}
+
+\subsection{Target application and stakeholders}
+
+The target application is that autistic people use the watch to recognize emotions of others with more ease. Therapists could also use the watch to help autistic people learn to use it/test it with them, so that autistic people benefit as much as possible from our product. 
+
+They will not be the only ones that'll benefit from the watch. People with ASD will be able to communicate with their social circle with more ease, benefiting their friends and family. It will help autistic people fully integrate with society, and the society as a whole will become more inclusive and understanding.
+
+
+\section{State of the Art / Background}
+%\subsection{Overview of related work (academic and/or industrial)}
+%\subsection{Existing solutions, technologies, or competitors}
+%\subsection{Limitations of current approaches and positioning of your work}
+
+There are some resources that can help autistic people recognize emotion, such as Emoface, an application that can help people learn the face associated with each emotion. The problem with this solution is that it that it requires training time and cannot be used practically in real time to recognize emotions of others.
+Therapies can be helpful but they are not done in real time neither. 
+These solutions are not meeting the immediate needs of people with ASD.
+
+There are a lot of emotion recognition software. Generally, they are AI models trained for face emotion recognition. 
+However, we did not find any tool that was specifically designed to help autistic people recognize the emotions of people in real time, a tool that they can bring everywhere with them in their pocket.
+
+That's why our goal is to create a smartwatch + camera and microphone module that autistic people can bring everywhere with them, meeting their immediate need of understanding what other people are feeling in real time.
+
+\section{Methodology / System Design}
+\subsection{Overall system architecture}
+
+During the first session, we brainstormed a lot to decide what our final device will be like.
+We agreed that we had to make a device that we could imagine an autistic people really want to use. Thus, we decided to design a very portable device: a smartwatch with no internet connection needed, an audio and video acquisition module on glasses, batteries for power supply.
+
+The system architecture consists of three main nodes:
+\begin{enumerate}
+    \item \textbf{Data Acquisition (DAQ)}: A wearable module (glasses) equipped with an ESP32-CAM and a microphone. It captures video frames and audio chunks and streams them via TCP/IP to the central processing unit (Raspberry Pi).
+
+    \todo{TODO : Photo du DAQ}
+    
+    \item \textbf{Central Processing Unit (Raspberry Pi)}: The core of the system. It hosts the TCP servers to receive raw data, runs the AI inference engines (Audio \& Video), performs the fusion of predictions, and manages the Bluetooth communication.
+    
+    \todo{TODO : Photo du rpi}
+    
+    \item \textbf{User Interface (Smartwatch)}: A connected watch that acts as the feedback display. It receives the dominant emotion and confidence score via Bluetooth Low Energy (BLE) and displays a corresponding emoji and color code (e.g., Red for Angry, Yellow for Happy).
+
+    \todo{TODO : Photo de la montre}
+    
+\end{enumerate}
+
+\subsection{Description of methods, algorithms, models, or workflows}
+
+\subsubsection{Face Detection}
+We use OpenCV's Haar Cascade Classifier (\texttt{haarcascade\_frontalface\_default.xml}) for rapid face detection. This lightweight algorithm allows us to crop the video stream to the face region of interest (ROI) before sending it to the deep learning model.
+
+\subsubsection{Video Emotion Recognition}
+For facial expression analysis, we employ an \textbf{EfficientNet-B0} Convolutional Neural Network (CNN). The model is pre-trained on ImageNet and fine-tuned on emotion datasets. The input images are resized to 224x224 and normalized. The model outputs probabilities for 7 emotions: Neutral, Happy, Sad, Angry, Fearful, Disgust, and Surprised.
+TODO : ANTOINE rajoute des trucs
+
+\subsubsection{Audio Emotion Recognition}
+\begin{sloppypar}
+First, we get the audio input with \textbf{PyAudio}. Then, we utilize \textbf{Wav2Vec 2.0} (\texttt{wav2vec2-large-robust-12-ft-emotion-msp-dim}), a transformer-based model state-of-the-art in speech processing. To ensure real-time performance on the Raspberry Pi, we apply \textbf{dynamic quantization} (int8) to the model.
+With all of the above, we get a deep audio embedding for 3 seconds audio. The embeddings then go through a PyTorch Multi-Layered Perceptron (MLP) that guesses the emotion with 84\% accuracy (on test dataset).
+\end{sloppypar}
+
+\subsubsection{Multimodal Fusion}
+The probabilities from both models are fused using a weighted average strategy. The system dynamically adjusts weights based on context (e.g., silence detection). If the audio input is silent, the system relies solely on video analysis.
+
+\subsection{Design choices and assumptions}
+
+We used BLE (Bluetooth Low Energy) and very light frameworks in general because we are working in a resource constrained embedded environment (raspberry pi). We also decided to use TCP for audio/video streams because we need the transmission to be reliable and avoid data loss to get the best results.
+
+We have also made some assumptions, which are needed to keep our project simple:
+\begin{itemize}
+    \item The user faces the interlocutor so that the camera can detect it. After a few seconds of face detection, we assume there is a conversation and start guessing emotions
+    \item If we want to take the audio into account, the interlocutor should not be too far. Else, the volume will be very low and we will not take the audio into account for emotion detection
+\end{itemize}
+
+\section{Implementation Details}
+\subsection{Hardware Architecture and Prototyping}
+The system is composed of two custom-built wearable modules, designed for portability and low-cost manufacturing. The hardware architecture follows a modular approach to separate data acquisition from user feedback.
+
+\vspace{0.5cm}
+
+\textbf{The DAQ Module (Glasses):} This module captures the raw social data. It is built around an ESP32-CAM and an INMP441 digital microphone, chosen for its high-quality I2S digital output. The power system includes a 200 mAh Li-ion battery, a TP4056 charging circuit, and a 5V step-up converter to provide a stable power supply to the camera sensor.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{ProjetS5_DAQ_bb.png}
+    \caption{Hardware schematic of the DAQ module}
+    \label{fig:placeholder}
+\end{figure}
+
+\textbf{The Smartwatch Feedback Module:} The watch uses an ESP32-C3, selected for its compact size and integrated Bluetooth Low Energy (BLE) capabilities. It features a round LCD screen to display emojis and color-coded feedback. The power management is identical to the DAQ module to ensure consistency in the bill of materials.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{ProjetS5_smartwatch_bb.png}
+    \caption{Hardware schematic of the smartwatch module}
+    \label{fig:placeholder}
+\end{figure}
+
+\todo{TODO : Batteries : ... } 
+
+\subsection{Firmware and Communication Protocol}
+The firmware for both modules was developed using the Arduino framework with a focus on non-blocking, asynchronous operations to ensure real-time data streaming.
+
+\todo{TODO : change that} 
+\begin{itemize}
+    \item \textbf{DAQ Firmware:} The ESP32-CAM operates as a TCP client. One CPU core manages the camera's DMA (Direct Memory Access) buffer for video frames, while the second core handles the I2S audio buffer, ensuring both streams are transmitted concurrently to the Raspberry Pi via TCP/IP.
+
+    \item \textbf{Smartwatch Firmware:} This module acts as a BLE GATT Server. It remains in a low-power state until it receives a notification containing the emotion ID and confidence score. Upon reception, the firmware updates the display to provide immediate visual feedback to the user.
+
+    \item \textbf{Reliability:} We chose TCP for audio/video streaming to ensure reliability and avoid data loss, which is critical for the accuracy of AI models.
+\end{itemize}
+
+\subsection{Tools, frameworks, datasets}
+The entire processing pipeline is implemented in \textbf{Python} on the Raspberry Pi. Key libraries include:
+\begin{itemize}
+    \item \textbf{PyTorch}: For deep learning inference (EfficientNet and Wav2Vec2).
+    \item \textbf{OpenCV}: For image manipulation and face detection.
+    \item \textbf{Bleak}: For asynchronous BLE communication with the watch.
+    \item \textbf{Flask}: For the web dashboard used for debugging and demonstration.
+    \item \textbf{Transformers (Hugging Face)}: For loading the Wav2Vec2 model locally.
+\end{itemize}
+
+\subsection{Technical Challenges and Key implementation aspects}
+Building a real-time multimodal system on a resource-constrained device like the Raspberry Pi presented several challenges:
+
+\begin{itemize}
+    \item \textbf{Multithreading:} We implemented a multi-threaded architecture to handle the incoming TCP video stream, the TCP audio stream, the web stream, the detection of conversation status and the outgoing BLE notifications concurrently without blocking the AI inference.
+    \item \textbf{Optimization:} To ensure smooth operation on the Raspberry Pi 4, we implemented several optimization techniques:
+    \begin{itemize}
+        %\item \textbf{Model Quantization:} We utilized dynamic quantization for the Wav2Vec2 audio model, converting linear layers to \texttt{qint8}. This significantly reduced the model size and inference time without substantial accuracy loss.
+        %\todo{Gemini à fait ce truc : On a vraiment utiliser ça ?}    Je pense pas
+        \item \textbf{Lightweight Architectures:} We selected EfficientNet-B0 for video emotion recognition, which offers a good balance between accuracy and computational efficiency.
+        \item \textbf{LIFO Queuing:} For video processing, we implemented a Last-In-First-Out (LIFO) queue with a size of 1. This ensures that the inference engine always processes the most recent frame available, discarding older frames if the processing pipeline falls behind the camera feed.
+        \item \textbf{Throttling:} Audio inference is explicitly throttled to run approximately once per second, preventing it from monopolizing the CPU.
+    \end{itemize}
+    \item \textbf{Synchronization (Aligning audio and video predictions):} Since audio and video data arrive at different rates (continuous video frames vs. 3-second audio blocks), strict frame-level synchronization was impractical. Instead, we adopted an asynchronous "sample-and-hold" strategy:
+    \begin{itemize}
+        \item \textbf{Independent Inference Threads:} Audio and video recognition run in separate, non-blocking threads, continuously updating their "last known prediction" state.
+        \item \textbf{Periodic Sampling:} The main event loop samples these latest predictions at a fixed interval (every 2 seconds) to compute the fused result. This decouples the inference rates from the transmission rate.
+        \item \textbf{Dynamic Weighting:} The fusion algorithm dynamically adjusts weights based on the validity of the data. For instance, if the audio module detects silence, the system automatically shifts weight to the video prediction and introduces a "neutral bias" to avoid over-interpreting ambiguous visual cues.
+    \end{itemize}
+\end{itemize}
+
+\subsection{Reproducibility considerations}
+As we coded by taking into account our resource constrained environment, the project should be highly reproducible. We also have a GitHub repository with all of our code and documentation if someone wants to use our work.
+While our prototype uses specific hardware (ESP32-based DAQ and Smartwatch), the system is designed with reproducibility and flexibility in mind:
+
+\begin{itemize}
+    \item \textbf{Hardware Abstraction via Configuration:} All hardware-specific parameters, such as BLE UUIDs, MAC addresses, and TCP ports, are externalized in a \texttt{config.yaml} file. This means the software is not tied to our specific devices.
+    \item \textbf{Smartwatch Compatibility:} Any BLE-enabled device capable of acting as a GATT server can be used as a feedback interface. By simply updating the Service and Characteristic UUIDs in the configuration, users can adapt the system to their own hardware (e.g., a different smartwatch or a smartphone app).
+    \item \textbf{DAQ Flexibility:} Similarly, the Data Acquisition module is decoupled from the processing unit via standard TCP/IP protocols. Any device capable of streaming raw video and audio data over TCP can replace our ESP32-CAM implementation without modifying the core Python codebase.
+\end{itemize}
+
+\section{Experimental Setup and Evaluation}
+\subsection{Experimental protocol and metrics}
+
+
+\noindent \textbf{For the audio:}
+To train our audio emotion recognition AI model, we used two datasets:
+\begin{itemize}
+    \item RAVDESS (1440 emotion-heavy audio files, north American accent, 24 actors)
+    \item CREMA-D (7742 emotion-heavy audio files, 91 actors of various ethnicity)
+\end{itemize}
+
+We trained our AI models using several different models and audio-feature extraction methods and chose the best method.
+
+Some examples of the methods that we tried:
+\begin{itemize}
+    \item MFCC feature extraction + \texttt{scikit-learn} Random Forests
+    \item MFCC + \texttt{PyTorch} Multi-Layered Perceptron
+    \item wav2vec deep audio embedding + \texttt{PyTorch} Multi-Layered Perceptron
+\end{itemize}
+
+\bigskip
+
+\noindent \textbf{For the video:}
+To train our video emotion recognition model... 
+\todo{ANTOINE REMPLI CA STP}
+
+\bigskip
+
+\noindent \textbf{For the fusion:}
+The fusion is done by using a weighted arithmetic mean of the probability tables that our audio and video AIs return.
+To find out what are the best coefficients to fuse our audio and video AI predictions, we tried running our models on several different coefficient values (more details in the next sections).
+
+
+%\begin{figure}
+%    \centering
+%    \includegraphics[width=0.9\linewidth]{VADtest.png}
+%    \caption{Test of the Voice Activity Detection (VAD)}
+%\end{figure}
+
+
+\subsection{Baselines or comparison methods}
+
+For both the training of our audio AI model and video AI model, we split the datasets into a training dataset and a smaller test dataset. We measured the performance of our AIs with the accuracy that they get on the test datasets. 
+
+We also made sure that the accuracy they get on the training dataset is never far beyond the test accuracy to prevent our models from overfitting on the training datasets. 
+
+We also ran our AIs (individually + fusion) on the benchmark dataset that EURECOM gave us to measure our performance (and find out what are the best coefficients for for the fusion). 
+
+\subsection{Quantitative and/or qualitative results}
+
+% LES FIGURES SONT UN PEU MAL PLACEES MAIS PAS GRAVE.
+% QUAND ON AURA FINI DE TOUT ECRIRE, JE LES DEPLACERAI DE SORTE A CE QUE CE SOIT PROPRE
+% Il faut mettre [H] à coté de la figure
+
+\todo{TODO : Balancer les images sans textes : à changer}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{supervised_models.png}
+    \caption{Comparison of supervised models for audio emotion recognition: scikit-learn Random Forests and Linear SVC}
+\end{figure}
+
+
+\begin{table}[htbp]
+    \centering
+    \label{tab:results_audio}
+    \begin{tabular}{lccc}
+        \hline
+        \textbf{Modality} & \textbf{Model} & \textbf{Test accuracy} & \textbf{Latency} \\
+        \hline
+        Audio & MFCC + Random Forests    & 65\% & instantaneous \\
+        Audio & MFCC + MLP     & 74\% & fast  \\
+        Audio & Wav2Vec + MLP     & 82\% & reasonable  \\
+        Video &  CNN       & 84\%     & fast      \\
+        \hline
+    \end{tabular}
+    \caption{Performance comparison of different audio/video emotion recognition models that we've trained (old video AI results were not that good and were discarded)}
+\end{table}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.8\linewidth]{confusion_matrix_audio.png}
+    \caption{Results of the Wav2Vec + MLP model on the EURECOM benchmark dataset}
+    \label{fig:placeholder}
+\end{figure}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.7\linewidth]{confusion_matrix_video.jpg}
+    \caption{Results of the video model on the EURECOM benchmark dataset}
+    \label{fig:placeholder}
+\end{figure}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=1\linewidth]{fusion_f1_curve.png}
+    \caption{f1-score on the EURECOM benchmark dataset with various coefficients for the formula $fusion = alpha \times audio + (1-alpha) \times video$}
+    \label{fig:placeholder}
+\end{figure}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.8\linewidth]{confusion_matrix_fusion.png}
+    \caption{Results of the fusion model on the EURECOM benchmark dataset}
+    \label{fig:placeholder}
+\end{figure}
+
+
+
+%\textbf{TODO: Compare with other solutions.}
+%\begin{itemize}
+%    \item \textit{Hint: Compare with a random classifier or a simple model (e.g., SVM).}
+%\end{itemize}
+
+%\textbf{TODO: Insert your results table here.}
+%\begin{itemize}
+%    \item \textit{Hint: Create a LaTeX table with F1-Scores for Audio, Video, and Fusion.}
+%    \item \textit{Hint: Mention the latency (FPS).}
+%\end{itemize}
+%
+%F1 SCORE AUDIO , VIDEO, FUSION DETAILLE AVEC UN TABLEAU
+
+
+\FloatBarrier
+\section{Results and Discussion}
+\subsection{Analysis and interpretation of results}
+%\textbf{TODO: Analyze your results.}
+%\begin{itemize}
+%    \item \textit{Hint: Which modality works best? Why?}
+%    \item \textit{Hint: Does fusion improve performance?}
+%    \item \textit{Hint: Insert the F1 Score Analysis image here.}
+%\end{itemize}
+
+As we can see in the Figure 3, supervised models such as Random Forests and Linear SVC are able to somewhat understand how to recognize emotions, but we thought that the accuracy wasn't good enough. Because of that, we tested other models involving Deep Learning. 
+As we can see in the \texttt{Table 1}, our AIs now hold pretty good results (82\% for audio, 84\% for video). 
+
+We ran the AIs on the EURECOM benchmark dataset (Figure 4 and 5). We can see that the audio f1-score in extremely high. This is due to the fact that we trained the audio on RAVDESS, which is also the dataset used for benchmark. For the video, we get the same performance as the one we've got on our test dataset. 
+
+We can see in the Figure 6 that fusion does improve performance. It also tells us that the best coefficient for fusion is $Alpha = 0.48$. With this, we managed to obtain excellent f1-scores (Figure 7).
+
+
+\subsection{Strengths and limitations of the proposed approach}
+
+The main limitation is that the benchmark dataset of EURECOM was probably extracted from the RAVDESS dataset, which was also used for training our audio AI, so the f1-score of the audio emotion recognition model is inflated compared to a real usage of our AI. It may also have falsified the best fusion coefficients, giving more importance to audio than it should. 
+However, when testing it in real time on ourselves, our AIs still holds very good results. One exception is that it still has some trouble guessing the emotion of people who are not very expressive, because the training data only have emotion-heavy audio/video.
+
+\subsection{Discussion in relation to the initial objectives}
+%\begin{itemize}
+%    \item \textit{Hint: Is it real-time? Yes.}
+%    \item \textit{Hint: Is it portable? Yes.}
+%    \item \textit{Hint: Is it accurate enough? Discuss.}
+%\end{itemize}
+
+After including our AI models and algorithms in our Raspberry PI, and connecting everything (watch, acquisition module) together, we have a product that we are proud of: 
+
+\begin{itemize}
+    \item It guesses the interlocutor's emotion in real time
+    \item It is highly portable and user friendly: a watch and an acquisition module attached to glasses
+    \item The AI models are quite good and recognize the emotion most of the time.
+\end{itemize}
+
+
+\section{Business and Impact Analysis}
+
+% value proposition, relevance
+Our solution has the potential to be a game changer for people with ASD: autistic people typically struggle in social communication due to their difficulty in recognizing emotions of others. This device could be sold to autistic people that want that assistance.
+
+\subsection{Market Relevance and Cost Analysis}
+
+The current prototype is built using off-the-shelf components to demonstrate feasibility. The total cost for the prototype is approximately 80 euros, primarily driven by the retail price of the Raspberry Pi 4. However, a detailed breakdown of the specialized modules shows a very competitive price point even at the prototyping stage.
+
+\begin{table}
+\centering
+\begin{tabular}{l|l|l|r}
+DAQ Component & Price (€) & Smartwatch Component & Price (€) \\\hline
+ESP32-CAM & 4.69 & ESP32-C3 & 1.90 \\
+INMP441 (Mic) & 1.22 & Screen & 2.72 \\
+Battery (200 mAh) & 2.34 & Battery (200 mAh) & 2.34 \\
+TP4056 (Charger) & 0.29 & TP4056 (Charger) & 0.29\\
+Step up converter & 0.99 & Step up converter & 0.99 \\
+& & PCB & 0.53 \\
+\textbf{Total DAQ} & 9.53 & \textbf{Total Watch} & 8.77
+\end{tabular}
+\caption{\label{tab:widgets}Cost Breakdown for Data Acquisition (DAQ) and Smartwatch Modules}
+\end{table}
+
+\subsection{Scalability and Industrialization}
+
+In terms of scalability, the device is not difficult to manufacture in large quantities. While the prototype relies on a Raspberry Pi 4 (approx. 65€) and a PiJuice Hat for power management, a final commercial product would be significantly cheaper for several reasons:
+
+\begin{itemize}
+    \item \textbf{Bulk Purchasing:} Buying components like the ESP32 or sensors in lots of 1,000+ units would reduce the unit cost by 40-60%.
+
+    \item \textbf{Custom Integration:} In a production setting, we would not use a general-purpose Raspberry Pi. Instead, all processing would be integrated into a single custom PCB with a dedicated System-on-Chip (SoC), or offloaded to a smartphone app as discussed in the extensions.
+
+    \item \textbf{Simplified Hardware:} By removing unnecessary ports (USB, HDMI) and features of the development boards, the final electronic cost could drop below 30 euros for the entire system.
+
+\end{itemize}
+
+\subsection{Ethical, legal, and societal considerations}
+However, the permitted use of the device may be limited by privacy regulations. In many countries, including France and other EU member states under GDPR, our product could be considered illegal because it captures audio and video of individuals without their explicit consent. This legal constraint could restrict the market mainly to private circles or clinical environments where consent is pre-established.
+
+To address this challenge and ensure the tool is used ethically, we propose a manual "Consent Mode" as a future implementation:
+\begin{itemize}
+    \item \textbf{Manual Triggering:} Instead of a continuous and automatic face detection, the system would remain in a passive state by default.
+
+    \item \textbf{Touchscreen Interaction:} Leveraging a touchscreen on the smartwatch, the user would manually activate the emotion recognition session only after asking for and receiving verbal or written consent from their interlocutor.
+
+    \item \textbf{Visual Indicator:} The wearable module (glasses) could include a small LED that lights up when the camera is active, ensuring transparency for the person being filmed.
+
+    \item \textbf{User Control:} This approach puts the user in control of the ethical interaction, transforming the device from a "surveillance" tool into a mutual communication aid.
+\end{itemize}
+
+\section{Conclusion and Future Work}
+\subsection{Summary of contributions}
+\noindent Here's a summary of the contributions of each member of the group: 
+\bigskip
+
+\noindent \textbf{Thomas:}
+\begin{itemize}
+    \item test
+\end{itemize}
+
+\noindent \textbf{Antoine:}
+\begin{itemize}
+    \item test
+    \item
+\end{itemize}
+\noindent \textbf{Juliane:}
+\begin{itemize}
+    \item test
+    \item
+\end{itemize}
+\noindent \textbf{Zide:}
+\begin{itemize}
+    \item test
+    \item
+\end{itemize}
+
+\subsection{Lessons learned}
+\textbf{In terms of hard skills}
+\begin{itemize}
+    \item We learned to work using an embedded environment with resource limits
+    \item We learned to train AIs using PyTorch and applying the theory learned during the IntroAI course
+    \item We learned how to link many parts of a project (for ex: using TCP, BLE, threading, ...)
+    \item We improved our programming skills in general
+\end{itemize}
+
+\noindent \textbf{In terms of soft skills}
+\begin{itemize}
+    \item We learned how to manage our project (assigning tasks and scheduling)
+    \item We learned to pitch our work effectively 
+    \item We learned about leadership and organization
+\end{itemize}
+
+We also feel more confident about creating our own projects, making our ideas concrete with our abilities. After successfully completing this project, we feel like we can achieve many other great projects. 
+
+\subsection{Possible extensions and future directions}
+We are really proud of the device that we made, but we think that it could even become a real product by continuing to work on it and upgrading it.
+
+\todo{ZIDE : j'ai changé cette partie, j'avais une autre vision du futur produit}
+
+Our long-term vision is to transition from a hardware-dependent prototype to a widely accessible, software-centric solution. The ultimate goal is to offer a product that approaches zero marginal cost for the user by leveraging the devices they already own.
+
+\begin{itemize}
+    \item \textbf{Smartphone Application:} The central processing unit (currently a Raspberry Pi) should be replaced by a smartphone application. Modern phones have ample processing power to run the AI models, making the system more portable and removing the cost of a dedicated computer.
+    
+    \item \textbf{Integration with Consumer Electronics:} To maximize adoption, the system should be compatible with existing ecosystems:
+    \begin{itemize}
+        \item \textbf{Smartwatches:} The feedback interface could support standard commercial smartwatches (Apple Watch, Galaxy Watch, etc.) that many users already wear daily.
+        \item \textbf{Smart Glasses:} For audio/video acquisition, the app could interface with commercial products like the Ray-Ban Meta glasses, providing a seamless and stylish user experience.
+    \end{itemize}
+    
+    \item \textbf{Affordable Dedicated Hardware:} For users who do not possess compatible smart devices, we would continue to provide our custom, low-cost DAQ and smartwatch modules. These would serve as an accessible entry point, specifically engineered for emotion recognition at a fraction of the cost of consumer electronics.
+    
+    \item \textbf{AI Robustness and Inclusivity:} Finally, improving the AI models remains a priority. We aim to retrain our models on more diverse datasets to reduce bias regarding ethnicity, accents, and accessories (such as glasses), ensuring the tool is universally effective.
+\end{itemize}
+
+\section{References}
+
+\toto{EN VRAC POUR L'INSTANT}
+
+number of autistic people in the world
+https://www.who.int/news-room/fact-sheets/detail/autism-spectrum-disorders
+
+
+\section{Use of Artificial Intelligence Tools}
+This section reports how AI tools were used throughout the project, including their purpose, usefulness, and limitations.
+
+No AI tool was used for any of the deliverables. (c'est une evidence)
+
+
+
+
