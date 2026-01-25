@@ -4,7 +4,7 @@ logger:
   fusion: INFO
 
 audio:
-  mode: "LOCAL" # "TCP" or "LOCAL"
+  mode: "TCP" # "TCP" or "LOCAL"
   port: 8889
   sample_rate: 16000
   channels: 1
@@ -22,7 +22,7 @@ video:
 face_detection:
   detection_time: 3.0
   absence_time: 5.0
-  camera_index: 0 # 0 for local cam, -1 for network video stream
+  camera_index: -1 # 0 for local cam, -1 for network video stream
 
 emotion_recognition:
   model_path: "models/best_efficientnet_rafdb_ravdess1.pth"
