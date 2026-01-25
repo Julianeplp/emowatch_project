@@ -40,6 +40,12 @@ This guide provides instructions on how to set up, configure, and run the **EmoW
     pip install -r requirements.txt
     ```
 
+5.  **Download AI Models:**
+    The project requires the Wav2Vec2 model to be downloaded locally. Run the initialization script:
+    ```bash
+    python tools/init_waw2vec_local.py
+    ```
+
 ## Configuration
 
 The project is configured via `config/config.yaml`. Key parameters include:
