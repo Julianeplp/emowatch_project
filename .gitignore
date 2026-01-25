@@ -1,15 +1,5 @@
 # Python cache
 __pycache__/
-source/__pycache__
-**/*.pyc
-
-# Dependencies and builds
-lib/
-share/
-latexOCR/
-data/dataset/*
-models/**/*
-!data/.gitkeep  # keep structure
 
 # Configuration files
 .vscode/
@@ -23,6 +13,4 @@ archive/*
 .python-version
 venv/
 
-# raspberry
-feedback/raspberry/models/wav2vec2_emotion
-feedback/raspberry/archive
+models/wav2vec2_emotion/
