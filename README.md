@@ -28,10 +28,9 @@ For detailed installation, configuration, and usage instructions, please refer t
 
 ### Basic Usage
 1.  Install dependencies: `pip install -r requirements.txt`
-2.  Configure `config/config.yaml`
-3.  Run the automated startup script: `./start_project.sh`
-
-TODO init..
+2.  Download models: `python tools/init_waw2vec_local.py`
+3.  Configure `config/config.yaml`
+4.  Run the automated startup script: `./start_project.sh`
 
 ## Authors
 
