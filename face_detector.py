@@ -114,12 +114,18 @@ class FaceDetector:
 
             # Debug window to visualize detections
             if self.debug_mode:
-                debug_frame = frame_for_detection.copy()
-                for (x, y, w, h) in faces:
-                    cv2.rectangle(debug_frame, (x, y), (x+w, y+h), (0, 255, 0), 2)
-                cv2.imshow("Debug Face Detector", debug_frame)
-                if cv2.waitKey(1) & 0xFF == ord('q'):
-                    break
+                try:
+                    debug_frame = frame_for_detection.copy()
+                    for (x, y, w, h) in faces:
+                        cv2.rectangle(debug_frame, (x, y), (x+w, y+h), (0, 255, 0), 2)
+                    cv2.imshow("Debug Face Detector", debug_frame)
+                    if cv2.waitKey(1) & 0xFF == ord('q'):
+                        break
+                except cv2.error:
+                    # Likely running in headless mode or no X11
+                    pass
+                except Exception as e:
+                    logger.warning(f"Debug display error: {e}")
 
             current_time = time.time()
             

@@ -1,9 +1,17 @@
-opencv-python
-numpy
-torch
-torchvision
-transformers
-bleak
-flask
-pyaudio
-Pillow
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+# On fixe numpy à la dernière version compatible avec OpenCV (2.2.x)
+numpy==2.2.3
+
+# Le reste demeure identique
+bleak==2.1.1
+Flask==3.1.2
+Pillow==12.1.0
+pyaudio==0.2.14
+pystick==0.1.6
+PyYAML==6.0.3
+transformers==4.57.3
+
+opencv-python-headless==4.12.0.88
+torch==2.9.0+cpu
+torchvision==0.24.0+cpu

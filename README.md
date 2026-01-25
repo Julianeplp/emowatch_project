@@ -31,6 +31,8 @@ For detailed installation, configuration, and usage instructions, please refer t
 2.  Configure `config/config.yaml`
 3.  Run the automated startup script: `./start_project.sh`
 
+TODO init..
+
 ## Authors
 
 - Antoine Danaels
