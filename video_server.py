@@ -125,7 +125,7 @@ class VideoServer:
                     frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
                     # Rotate image 180 degrees (camera mounted upside down)
-                    frame = cv2.rotate(frame, cv2.ROTATE_180)
+                    frame = cv2.rotate(frame, cv2.ROTATE_90_COUNTERCLOCKWISE)
                     
                     # Store latest frame with thread safety
                     if frame is not None:

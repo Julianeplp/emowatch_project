@@ -29,8 +29,8 @@ emotion_recognition:
   dummy_mode: false
 
 fusion:
-  video_weight: 0.52
-  audio_weight: 0.48
+  video_weight: 0.70
+  audio_weight: 0.30
 
 web_server:
   enabled: true
